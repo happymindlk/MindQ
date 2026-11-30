@@ -18,6 +18,7 @@ const PAYLOAD = {
       id: 'p1',
       title: 'Backend Engineer',
       target_role: 'Engineering',
+      close_time: '2026-10-30T23:59:00Z',
       total_invited: 2,
       total_completed: 1,
       candidates: [
@@ -29,6 +30,7 @@ const PAYLOAD = {
       id: 'p2',
       title: 'Designer',
       target_role: null,
+      close_time: null,
       total_invited: 1,
       total_completed: 0,
       candidates: [{ id: 'c3', name: 'Grace Hopper', email: 'grace@example.com' }],
@@ -70,5 +72,21 @@ describe('useClientDashboard search URL state', () => {
     act(() => result.current.dash.setSearch(''));
     expect(result.current.location.search).toBe('');
     expect(result.current.dash.packages).toHaveLength(2);
+  });
+
+  it('keeps package deadlines when the search narrows to matching candidates', async () => {
+    const { result } = renderAt('/client/dashboard?q=ada');
+    await waitFor(() => expect(result.current.dash.loading).toBe(false));
+    const [pkg] = result.current.dash.packages;
+    expect(pkg.id).toBe('p1');
+    expect(pkg.candidates.map((c) => c.id)).toEqual(['c1']);
+    expect(pkg.close_time).toBe('2026-10-30T23:59:00Z');
+  });
+
+  it('passes through a null deadline for open suites', async () => {
+    const { result } = renderAt('/client/dashboard');
+    await waitFor(() => expect(result.current.dash.loading).toBe(false));
+    const p2 = result.current.dash.packages.find((p) => p.id === 'p2');
+    expect(p2.close_time).toBeNull();
   });
 });

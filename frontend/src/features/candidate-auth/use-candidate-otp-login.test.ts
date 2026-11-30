@@ -154,6 +154,49 @@ describe('useCandidateOtpLogin', () => {
     expect(result.current.loading).toBe(false);
   });
 
+  it('stops the resend countdown as soon as verification succeeds', async () => {
+    vi.useFakeTimers();
+    sendCandidateOtp.mockResolvedValue('temp-token-value');
+    const session = { token: 't', id: 'c1', firstName: 'Ada', fullName: 'Ada Lovelace', accessCode: 'HM-1' };
+    verifyCandidateOtp.mockResolvedValue(session);
+    const { result } = renderHook(() => useCandidateOtpLogin('HM-1', vi.fn()));
+    fill(result);
+    await act(() => result.current.sendCode());
+    expect(result.current.cooldown).toBe(RESEND_COOLDOWN_SECONDS);
+    expect(vi.getTimerCount()).toBe(1);
+
+    act(() => result.current.setCode('123456'));
+    await act(() => result.current.verifyCode());
+
+    expect(result.current.cooldown).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps the countdown running when verification fails', async () => {
+    vi.useFakeTimers();
+    sendCandidateOtp.mockResolvedValue('temp-token-value');
+    verifyCandidateOtp.mockRejectedValue(new Error('Invalid or expired code'));
+    const { result } = renderHook(() => useCandidateOtpLogin('HM-1', vi.fn()));
+    fill(result);
+    await act(() => result.current.sendCode());
+    act(() => result.current.setCode('999999'));
+    await act(() => result.current.verifyCode());
+
+    expect(result.current.cooldown).toBeGreaterThan(0);
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('clears the countdown interval on unmount', async () => {
+    vi.useFakeTimers();
+    sendCandidateOtp.mockResolvedValue('temp-token-value');
+    const { result, unmount } = renderHook(() => useCandidateOtpLogin('HM-1', vi.fn()));
+    fill(result);
+    await act(() => result.current.sendCode());
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('clears loading even when onAuthenticated throws after a successful verify', async () => {
     sendCandidateOtp.mockResolvedValue('temp-token-value');
     const session = { token: 't', id: 'c1', firstName: 'Ada', fullName: 'Ada Lovelace', accessCode: 'HM-1' };
