@@ -118,17 +118,14 @@ export default function ClientReview() {
               )}
               {payload.questions.map((q, index) => (
                 <li key={q.id || index} className="px-4 py-3">
-                  <p className="text-[11px] uppercase tracking-wider text-muted">
+                  <p className="text-2xs uppercase tracking-wider text-muted">
                     {String(index + 1).padStart(2, '0')} · {q.question_type}
                   </p>
                   <p className="text-sm text-foreground mt-1 break-words">{q.prompt}</p>
                   {q.options?.length > 0 && (
-                    <ul className="mt-2 space-y-1">
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted marker:text-border">
                       {q.options.map((opt) => (
-                        <li
-                          key={opt}
-                          className="text-xs text-muted border border-border rounded-md px-2 py-1.5"
-                        >
+                        <li key={opt} className="break-words">
                           {opt}
                         </li>
                       ))}

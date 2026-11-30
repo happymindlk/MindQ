@@ -43,10 +43,10 @@ export default function CandidateShareBanner({ pkg, companyName }) {
   );
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border bg-surface-raised/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
       <dl className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-6">
         <div className="min-w-0">
-          <dt className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-muted">
+          <dt className="flex items-center gap-1.5 text-2xs uppercase tracking-wider text-muted">
             <Link2 className="h-3 w-3" aria-hidden="true" />
             Candidate access URL
           </dt>
@@ -55,7 +55,7 @@ export default function CandidateShareBanner({ pkg, companyName }) {
           </dd>
         </div>
         <div>
-          <dt className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-muted">
+          <dt className="flex items-center gap-1.5 text-2xs uppercase tracking-wider text-muted">
             <KeyRound className="h-3 w-3" aria-hidden="true" />
             PIN
           </dt>

@@ -41,7 +41,7 @@ export default function AdminLogin() {
           )}
 
           {!isSupabaseConfigured && (
-            <div className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2 mb-5">
+            <div className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2 mb-4">
               Supabase is not configured. Set <code>VITE_SUPABASE_URL</code> and{' '}
               <code>VITE_SUPABASE_ANON_KEY</code> in <code>frontend/.env.local</code> and restart the dev server.
             </div>
@@ -53,7 +53,7 @@ export default function AdminLogin() {
                 event.preventDefault();
                 void login.submitCredentials();
               }}
-              className="space-y-5"
+              className="space-y-4"
             >
               <Input
                 label="Email"
@@ -108,7 +108,7 @@ export default function AdminLogin() {
                 event.preventDefault();
                 void login.verify(login.code);
               }}
-              className="space-y-5"
+              className="space-y-4"
             >
               <OtpCodeInput
                 value={login.code}

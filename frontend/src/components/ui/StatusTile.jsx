@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Badge from './Badge';
-import { ArrowRight, CheckCircle, Clock, FileText, Lock, Loader2 } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import { normalizeModuleStatus } from '../../features/candidate-dashboard/module-status';
 import {
   computeServerOffsetMs,
@@ -168,18 +168,6 @@ export default function StatusTile({
     };
   }, [isInProgress, isCompleted, expiresAt, serverNow, remainingSeconds, onTimerExpired]);
 
-  const icon = isCompleted ? (
-    <CheckCircle className="h-5 w-5 text-emerald-500" />
-  ) : timedOut ? (
-    <Loader2 className="h-5 w-5 animate-spin text-blue-400" aria-hidden />
-  ) : isLocked ? (
-    <Lock className="h-5 w-5" />
-  ) : isInProgress ? (
-    <Clock className="h-5 w-5 text-blue-400" />
-  ) : (
-    <FileText className="h-5 w-5" />
-  );
-
   const badge = isCompleted ? (
     <Badge variant="completed" showDot>
       Completed
@@ -233,27 +221,20 @@ export default function StatusTile({
         }
       `}
     >
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-          {icon}
-        </div>
-        {showLiveCountdown ? (
-          <span
-            role="timer"
-            aria-live="off"
-            aria-label="Time remaining"
-            className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300"
-          >
-            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            {`Time remaining: ${formatClock(liveRemaining)}`}
-          </span>
-        ) : durationLabel && !timedOut ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
-            <Clock className="h-3.5 w-3.5 text-slate-500" aria-hidden />
-            {durationLabel.replace(/^⏱\s*/, '')}
-          </span>
-        ) : null}
-      </div>
+      {showLiveCountdown ? (
+        <span
+          role="timer"
+          aria-live="off"
+          aria-label="Time remaining"
+          className="mb-3 inline-flex w-fit items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300"
+        >
+          {`Time remaining: ${formatClock(liveRemaining)}`}
+        </span>
+      ) : durationLabel && !timedOut ? (
+        <span className="mb-3 inline-flex w-fit items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
+          {durationLabel.replace(/^⏱\s*/, '')}
+        </span>
+      ) : null}
 
       <div className="min-w-0 flex-1">
         <h3 className="line-clamp-2 break-words text-sm font-semibold text-foreground" title={typeof title === 'string' ? title : undefined}>
@@ -277,8 +258,7 @@ export default function StatusTile({
             </div>
           )}
           {isLocked && (
-            <p className="flex items-center gap-1 text-xs font-medium text-muted">
-              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            <p className="text-xs font-medium text-muted">
               {lockedReason}
             </p>
           )}

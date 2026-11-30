@@ -9,6 +9,7 @@ import { useToast } from '../../../components/ui/useToast';
 import { adminApi } from '../../../lib/adminApi';
 import { friendlyErrorMessage } from '../../../lib/friendly-error';
 import { invalidateQuery } from '../../../lib/query-cache';
+import { usePageTitle } from '../../../hooks/use-page-title';
 import CorporateLogo from './corporate-logo';
 import CorporatePackageCard from './corporate-package-card';
 import SharePackageModal from './share-package-modal';
@@ -107,6 +108,8 @@ export default function CorporateDetail() {
     () => corporates.find((c) => c.id === corporateId) ?? null,
     [corporates, corporateId],
   );
+
+  usePageTitle(corporate?.name);
 
   const openShare = useCallback((pkg) => {
     setSharePkg(pkg);
@@ -235,7 +238,7 @@ export default function CorporateDetail() {
     <div className={pageClass}>
       {backButton}
 
-      <header className="flex items-center gap-4 rounded-lg border border-border bg-surface p-6">
+      <header className="flex items-center gap-4">
         <CorporateLogo name={corporate.name} logoUrl={corporate.logo_url} size="lg" />
         <div className="min-w-0">
           <h1 className="truncate font-display text-xl font-bold text-slate-900 dark:text-slate-100">

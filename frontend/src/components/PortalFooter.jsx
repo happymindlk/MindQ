@@ -35,7 +35,7 @@ export default function PortalFooter() {
               Terms &amp; Conditions
             </button>
           </nav>
-          <p className="text-[11px] text-muted">
+          <p className="text-2xs text-muted">
             2026 © MindQ Talent
             {appVersion ? ` · v${appVersion}` : null}
           </p>

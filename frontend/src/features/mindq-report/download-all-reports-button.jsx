@@ -37,7 +37,7 @@ function DownloadAllReportsButton({ packageId, packageTitle, candidates }) {
       )}
       <span aria-live="polite">{running ? 'Preparing zip…' : 'Download All Reports'}</span>
       {!running && readyCount > 0 && (
-        <span className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted">
+        <span className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-2xs tabular-nums text-muted">
           {readyCount}
         </span>
       )}

@@ -23,7 +23,7 @@ export default function ClientStatusBadge({ status }) {
   const cfg = STATUS[status] ?? STATUS.invited;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${cfg.className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-2xs font-medium ${cfg.className}`}
     >
       <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
       {cfg.label}

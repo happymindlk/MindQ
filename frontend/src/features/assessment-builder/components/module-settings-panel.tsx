@@ -124,7 +124,7 @@ export function ModuleSettingsPanel({
           Timing &amp; Delivery
         </h3>
         {locked && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1 text-2xs font-medium text-slate-600 dark:text-slate-400">
             <Lock className="h-3 w-3 text-primary dark:text-accent-purple" aria-hidden /> Locked
           </span>
         )}
@@ -168,7 +168,7 @@ export function ModuleSettingsPanel({
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">sec</span>
           </div>
         </div>
-        <p id={`${moduleId}-duration-help`} className="mt-1 text-[11px] text-slate-500">
+        <p id={`${moduleId}-duration-help`} className="mt-1 text-2xs text-slate-500">
           0 min 0 sec = untimed (typical for personality inventories). CRT ≈ 3 min, CogniCheck ≈ 15 min.
         </p>
       </div>
@@ -234,7 +234,7 @@ export function ModuleSettingsPanel({
                 {draft.topDisclaimerText !== DEFAULT_TOP_DISCLAIMER_TEXT && (
                   <button
                     type="button"
-                    className="mt-1 text-[11px] font-medium text-primary hover:text-primary-hover dark:text-accent-purple dark:hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="mt-1 text-2xs font-medium text-primary hover:text-primary-hover dark:text-accent-purple dark:hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     onClick={() => guard(() => setDraft((d) => ({ ...d, topDisclaimerText: DEFAULT_TOP_DISCLAIMER_TEXT })))}
                   >
                     Reset to default
@@ -273,7 +273,7 @@ export function ModuleSettingsPanel({
                 {draft.confidentialityNoticeText !== DEFAULT_CONFIDENTIALITY_NOTICE_TEXT && (
                   <button
                     type="button"
-                    className="mt-1 text-[11px] font-medium text-primary hover:text-primary-hover dark:text-accent-purple dark:hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="mt-1 text-2xs font-medium text-primary hover:text-primary-hover dark:text-accent-purple dark:hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     onClick={() =>
                       guard(() => setDraft((d) => ({ ...d, confidentialityNoticeText: DEFAULT_CONFIDENTIALITY_NOTICE_TEXT })))
                     }

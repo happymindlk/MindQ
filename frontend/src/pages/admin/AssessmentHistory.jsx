@@ -9,8 +9,8 @@ import {
   Pencil,
   RotateCcw,
   Search,
+  Trash2,
   Users,
-  X,
 } from 'lucide-react';
 import Input from '../../components/ui/Input';
 import EmptyState from '../../components/ui/EmptyState';
@@ -106,7 +106,7 @@ function HrInviteInline({ companyId, invitedEmail, onInvited }) {
       <div className="flex flex-wrap items-center gap-2 min-w-0">
         <span className="text-xs font-medium text-slate-600 dark:text-slate-300">HR access</span>
         {invitedEmail ? (
-          <Badge variant="success" className="text-[10px] max-w-full">
+          <Badge variant="success" className="text-2xs max-w-full">
             <span className="truncate">{invitedEmail}</span>
           </Badge>
         ) : (
@@ -134,7 +134,7 @@ function HrInviteInline({ companyId, invitedEmail, onInvited }) {
           Send Access
         </Button>
       </form>
-      {error && <p className="text-[10px] text-rose-600 dark:text-rose-400 sm:max-w-[260px] sm:text-right">{error}</p>}
+      {error && <p className="text-2xs text-rose-600 dark:text-rose-400 sm:max-w-[260px] sm:text-right">{error}</p>}
       </div>
     </div>
   );
@@ -432,12 +432,11 @@ export default function AssessmentHistory() {
                         corpOpen ? 'rotate-0' : '-rotate-90'
                       }`}
                     />
-                    <Building2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                         {corp.name}
                       </p>
-                      <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                      <p className="text-2xs font-mono text-slate-500 dark:text-slate-400 mt-0.5">
                         {corp.slug}
                       </p>
                     </div>
@@ -499,13 +498,12 @@ export default function AssessmentHistory() {
                                   pkgOpen ? 'rotate-0' : '-rotate-90'
                                 }`}
                               />
-                              <Package className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
                               <div className="flex-1 min-w-0">
                                 <p className="text-sm text-slate-900 dark:text-slate-100 truncate">
                                   {pkg.title}
                                 </p>
                                 {pkg.target_role && (
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                  <p className="text-2xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                                     {pkg.target_role}
                                   </p>
                                 )}
@@ -542,7 +540,7 @@ export default function AssessmentHistory() {
                           </div>
 
                           <AccordionPanel open={pkgOpen}>
-                            <div className="px-4 pb-3 md:pl-14 bg-slate-50 dark:bg-slate-950/60">
+                            <div className="px-4 pb-3 md:pl-14">
                               <div className="flex sm:justify-end mb-2">
                                 <InviteCandidateForm
                                   packageId={pkg.id}
@@ -565,7 +563,7 @@ export default function AssessmentHistory() {
                                 />
                               )}
                               {!loadingCandidates[pkg.id] && filteredCands.length > 0 && (
-                                <ul className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800 overflow-hidden">
+                                <ul className="border-t border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800">
                                   {(() => {
                                     const showScore = filteredCands.some(
                                       (c) => (c.technical_score ?? c.avg_score) != null,
@@ -575,7 +573,7 @@ export default function AssessmentHistory() {
                                       : 'md:grid-cols-[1.4fr_0.8fr_0.5fr_0.7fr_0.4fr]';
                                     return (
                                       <>
-                                  <li className={`hidden md:grid ${gridCols} gap-2 px-3 py-1.5 text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60`}>
+                                  <li className={`hidden md:grid ${gridCols} gap-2 px-3 py-1.5 text-2xs uppercase tracking-wider text-slate-500 dark:text-slate-400`}>
                                     <span>Name / Email</span>
                                     <span>Progress</span>
                                     {showScore && <span>Score</span>}
@@ -668,7 +666,7 @@ export default function AssessmentHistory() {
                                               }
                                               className="p-1.5 rounded text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10"
                                             >
-                                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                                             </button>
                                           </span>
                                         </div>

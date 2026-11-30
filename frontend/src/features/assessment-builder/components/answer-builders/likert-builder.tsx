@@ -44,7 +44,7 @@ export function LikertBuilder({
     <fieldset className="space-y-4" disabled={disabled}>
       <legend className="sr-only">Likert scale configuration</legend>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Scale options</p>
+        <p className="text-2xs font-semibold uppercase tracking-wider text-muted">Scale options</p>
         <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
@@ -109,7 +109,7 @@ export function LikertBuilder({
                 }}
               />
               <span
-                className={`w-16 shrink-0 text-right font-mono text-[10px] ${
+                className={`w-16 shrink-0 text-right font-mono text-2xs ${
                   question.reverse_scored ? 'text-primary-text' : 'text-muted'
                 }`}
               >

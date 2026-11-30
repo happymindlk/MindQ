@@ -57,7 +57,7 @@ export function MediaDropZone({ moduleId, value, onChange, disabled = false, sto
 
   return (
     <div className="space-y-2">
-      <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted">
+      <span className="block text-2xs font-semibold uppercase tracking-wider text-muted">
         Media asset <span className="font-normal normal-case tracking-normal text-muted">(optional)</span>
       </span>
 
@@ -65,7 +65,7 @@ export function MediaDropZone({ moduleId, value, onChange, disabled = false, sto
         <figure className="relative overflow-hidden rounded-xl border border-border bg-surface-raised">
           <img src={value} alt="Question media preview" className="max-h-64 w-full object-contain" loading="lazy" />
           <figcaption className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
-            <span className="truncate font-mono text-[11px] text-muted" title={value}>
+            <span className="truncate font-mono text-2xs text-muted" title={value}>
               {value.split('/').pop()}
             </span>
             {!disabled && (
@@ -73,7 +73,7 @@ export function MediaDropZone({ moduleId, value, onChange, disabled = false, sto
                 <button
                   type="button"
                   onClick={openPicker}
-                  className="rounded px-2 py-1 text-[11px] font-semibold text-primary-text hover:bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="rounded px-2 py-1 text-2xs font-semibold text-primary-text hover:bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   Replace
                 </button>
@@ -157,7 +157,7 @@ export function MediaDropZone({ moduleId, value, onChange, disabled = false, sto
               <p className="text-sm text-foreground">
                 Drop a matrix, chart, or diagram here, or <span className="font-semibold text-primary-text">browse</span>
               </p>
-              <p id={hintId} className="text-[11px] text-muted">
+              <p id={hintId} className="text-2xs text-muted">
                 PNG, JPEG, or WebP · max {Math.round(MAX_MEDIA_BYTES / (1024 * 1024))} MB · stored in assessment-media
               </p>
             </>

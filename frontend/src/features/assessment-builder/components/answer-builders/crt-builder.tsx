@@ -32,7 +32,7 @@ export function CrtBuilder({
         </select>
       </div>
       <div className="space-y-2">
-        <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted">
+        <span className="block text-2xs font-semibold uppercase tracking-wider text-muted">
           Acceptable answer{question.accepted_answers.length > 1 ? 's' : ''}
         </span>
         {question.accepted_answers.map((answer, index) => (

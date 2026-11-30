@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
-import { Brain, ClipboardList, Code2, Plus, SearchX, Users } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Plus, SearchX } from 'lucide-react';
 import { ASSESSMENT_CATEGORIES, CATEGORY_LABELS } from '../types/module';
 import type { AssessmentCategory, AssessmentModule, ModuleKind } from '../types/module';
 import { ModuleCard } from './module-card';
@@ -13,7 +12,6 @@ interface SectionDef {
   key: SectionKey;
   label: string;
   blurb: string;
-  icon: ReactNode;
   kind: ModuleKind;
   category: AssessmentCategory | null;
 }
@@ -22,35 +20,30 @@ const SECTION_META: Record<SectionKey, Omit<SectionDef, 'key'>> = {
   behavioral: {
     label: CATEGORY_LABELS.behavioral,
     blurb: 'Situational judgment, integrity, and workplace conduct.',
-    icon: <Users className="h-4 w-4 text-violet-600 dark:text-violet-300" aria-hidden />,
     kind: 'psychometric',
     category: 'behavioral',
   },
   cognitive: {
     label: CATEGORY_LABELS.cognitive,
     blurb: 'Verbal, matrix, numerical reasoning and CRT. Usually strict-timed.',
-    icon: <Brain className="h-4 w-4 text-cyan-600 dark:text-cyan-300" aria-hidden />,
     kind: 'psychometric',
     category: 'cognitive',
   },
   personality: {
     label: CATEGORY_LABELS.personality,
     blurb: 'IPIP / HEXACO style Likert inventories. Usually untimed and shuffled.',
-    icon: <ClipboardList className="h-4 w-4 text-emerald-600 dark:text-emerald-300" aria-hidden />,
     kind: 'psychometric',
     category: 'personality',
   },
   uncategorized: {
     label: 'Uncategorized Psychometric',
     blurb: 'Assign a category in the module editor.',
-    icon: <Brain className="h-4 w-4 text-slate-500 dark:text-slate-400" aria-hidden />,
     kind: 'psychometric',
     category: null,
   },
   technical: {
     label: 'Technical',
     blurb: 'Role-specific skills, MCQ, and open-ended tasks.',
-    icon: <Code2 className="h-4 w-4 text-slate-600 dark:text-slate-300" aria-hidden />,
     kind: 'technical',
     category: null,
   },
@@ -175,15 +168,12 @@ export function ModuleLibraryHub({
         return (
           <section key={key} aria-labelledby={headingId} className="space-y-3">
             <header className="flex flex-wrap items-end justify-between gap-2">
-              <div className="flex items-start gap-2">
-                <span className="mt-0.5 rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900">{meta.icon}</span>
-                <div>
-                  <h2 id={headingId} className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {meta.label}
-                    <span className="font-mono text-xs tabular-nums text-slate-400 dark:text-slate-500">{items.length}</span>
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{meta.blurb}</p>
-                </div>
+              <div>
+                <h2 id={headingId} className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {meta.label}
+                  <span className="font-mono text-xs tabular-nums text-slate-400 dark:text-slate-500">{items.length}</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{meta.blurb}</p>
               </div>
               {key !== 'uncategorized' && (
                 <button

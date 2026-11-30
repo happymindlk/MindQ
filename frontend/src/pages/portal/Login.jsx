@@ -12,39 +12,13 @@ import {
 } from '../../features/candidate-auth/use-candidate-otp-login';
 
 const FIELD_INPUT =
-  'w-full pl-10 pr-4 py-2.5 bg-surface border border-border rounded-lg text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors disabled:opacity-60';
+  'w-full px-3.5 py-2.5 bg-surface border border-border rounded-lg text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors disabled:opacity-60';
 
 const FIELD_LABEL =
   'block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5';
 
 const CTA_PRIMARY =
   'w-full bg-primary hover:bg-primary-hover active:bg-primary-active text-primary-fg font-medium py-2.5 rounded-lg transition-all shadow-sm flex items-center justify-center';
-
-function IconKey({ className = 'w-4 h-4' }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
-    </svg>
-  );
-}
-
-function IconUser({ className = 'w-4 h-4' }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-    </svg>
-  );
-}
-
-function IconMail({ className = 'w-4 h-4' }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect width="20" height="16" x="2" y="4" rx="2" />
-      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-    </svg>
-  );
-}
 
 function IconArrowRight({ className = 'w-4 h-4' }) {
   return (
@@ -85,7 +59,6 @@ function IconSpinner({ className = 'w-4 h-4' }) {
 function Field({
   id,
   label,
-  icon,
   className = '',
   ...props
 }) {
@@ -94,12 +67,7 @@ function Field({
       <label htmlFor={id} className={FIELD_LABEL}>
         {label}
       </label>
-      <div className="relative">
-        <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
-          {icon}
-        </span>
-        <input id={id} className={`${FIELD_INPUT} ${className}`} {...props} />
-      </div>
+      <input id={id} className={`${FIELD_INPUT} ${className}`} {...props} />
     </div>
   );
 }
@@ -245,7 +213,6 @@ function CandidateLogin({ initialAccessCode }) {
               <Field
                 id="candidate-access-code"
                 label="Access Code"
-                icon={<IconKey />}
                 placeholder="e.g. HM-ABCDEF-1"
                 value={identity.accessCode}
                 onChange={(e) => login.updateField('accessCode', e.target.value)}
@@ -257,7 +224,6 @@ function CandidateLogin({ initialAccessCode }) {
               <Field
                 id="candidate-first-name"
                 label="First Name"
-                icon={<IconUser />}
                 placeholder="What should we call you?"
                 value={identity.firstName}
                 onChange={(e) => login.updateField('firstName', e.target.value)}
@@ -269,7 +235,6 @@ function CandidateLogin({ initialAccessCode }) {
               <Field
                 id="candidate-last-name"
                 label="Last Name"
-                icon={<IconUser />}
                 placeholder="Last name on your application"
                 value={identity.lastName}
                 onChange={(e) => login.updateField('lastName', e.target.value)}
@@ -282,7 +247,6 @@ function CandidateLogin({ initialAccessCode }) {
                 id="candidate-email"
                 label="Email"
                 type="email"
-                icon={<IconMail />}
                 placeholder="you@example.com"
                 value={identity.email}
                 onChange={(e) => login.updateField('email', e.target.value)}
@@ -291,8 +255,8 @@ function CandidateLogin({ initialAccessCode }) {
                 disabled={loading}
                 required
               />
-              <p className="rounded-lg border border-slate-200/80 bg-slate-50 p-3.5 text-xs leading-normal text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Notice:</span> Assessment results are
+              <p className="text-xs leading-normal text-muted">
+                <span className="font-semibold text-foreground">Notice:</span> Assessment results are
                 generated based on your responses and should be interpreted within the context of the
                 organization&apos;s overall selection process. MindQ does not guarantee or determine any employment
                 outcome based on the results of this assessment. By proceeding, you acknowledge that you understand the
@@ -300,7 +264,7 @@ function CandidateLogin({ initialAccessCode }) {
               </p>
               <label
                 htmlFor="candidate-terms-accepted"
-                className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200/80 bg-white p-3.5 text-sm leading-snug text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
+                className="flex cursor-pointer items-start gap-3 text-sm leading-snug text-foreground"
               >
                 <input
                   id="candidate-terms-accepted"

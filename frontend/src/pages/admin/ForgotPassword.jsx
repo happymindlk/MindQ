@@ -50,7 +50,7 @@ export default function ForgotPassword() {
           </p>
 
           {confirmation ? (
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div
                 role="status"
                 className="text-sm text-success bg-success/10 border border-success/20 rounded-lg px-3 py-2"
@@ -66,7 +66,7 @@ export default function ForgotPassword() {
               </Link>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} className="space-y-4">
               <Input
                 label="Email"
                 type="email"

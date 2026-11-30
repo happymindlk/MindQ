@@ -56,7 +56,7 @@ function PackageAccordion({ pkg, open, onToggle, companyName }) {
           <div className="space-y-3 border-t border-border p-4">
             <CandidateShareBanner pkg={pkg} companyName={companyName} />
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-[11px] font-medium uppercase tracking-wider text-muted">
+              <h3 className="text-2xs font-medium uppercase tracking-wider text-muted">
                 Candidate Roster
               </h3>
               <DownloadAllReportsButton

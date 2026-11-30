@@ -13,7 +13,7 @@ const STATUS_STYLES = {
 function CorporateStatusPill({ active }) {
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium ${
+      className={`inline-flex items-center px-2 py-0.5 rounded-md text-2xs font-medium ${
         active ? STATUS_STYLES.active : STATUS_STYLES.inactive
       }`}
     >

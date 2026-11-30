@@ -188,13 +188,13 @@ function ModuleChip({ mod, questions, editable, onRemove, onQuestionsChange, dra
         )}
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground truncate">{mod.title}</p>
-          <p className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-0.5 tabular-data">
+          <p className="text-2xs uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-0.5 tabular-data">
             {mod.module_kind} · {items.length || mod.question_count || 0} items
             {moduleMinutes(mod) != null && ` · ${moduleMinutes(mod)} min`}
             {mod.version > 1 && ` · v${mod.version}`}
           </p>
           {mod.upgraded_from_version != null && (
-            <p className="mt-1 text-[11px] text-indigo-600 dark:text-indigo-300">
+            <p className="mt-1 text-2xs text-indigo-600 dark:text-indigo-300">
               Updated from v{mod.upgraded_from_version} to the latest published version
             </p>
           )}
@@ -231,17 +231,17 @@ function ModuleChip({ mod, questions, editable, onRemove, onQuestionsChange, dra
             return (
               <li key={q.id || index} className="px-2.5 py-2 space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500">
+                  <span className="text-2xs font-mono text-slate-400 dark:text-slate-500">
                     {String(index + 1).padStart(2, '0')}
                   </span>
-                  <span className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  <span className="text-2xs uppercase tracking-wider text-slate-400 dark:text-slate-500">
                     {qtype}
                   </span>
                 </div>
                 <textarea
                   rows={2}
                   disabled={!editable}
-                  className={`${fieldClass} resize-y min-h-[40px] text-xs`}
+                  className={`${fieldClass} resize-y min-h-10 text-xs`}
                   value={prompt}
                   onChange={(e) => {
                     const next = items.map((row, i) => {
@@ -1345,7 +1345,7 @@ export default function SuiteBuilder() {
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Position details, role description, assessment requirements and HR contact. Used for role-fit scoring. Or drop a JD PDF here."
                   aria-describedby="role-assessment-brief-help"
-                  className={`${fieldClass} resize-y min-h-[96px] max-h-[40vh] font-sans leading-relaxed disabled:opacity-60`}
+                  className={`${fieldClass} resize-y min-h-24 max-h-[40vh] font-sans leading-relaxed disabled:opacity-60`}
                 />
               </div>
               {jdPdfError && (
@@ -1444,17 +1444,17 @@ export default function SuiteBuilder() {
                   </Button>
                 )}
               </div>
-              <ul className="space-y-2">
+              <ul className="divide-y divide-slate-200 dark:divide-slate-800">
                 {customQuestions.map((q, index) => (
-                  <li key={q.id || index} className="rounded-md border border-slate-200 dark:border-slate-800 p-2.5 space-y-2">
+                  <li key={q.id || index} className="space-y-2 py-3 first:pt-0 last:pb-0">
                     <div className="flex items-start gap-2">
-                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-2">
+                      <span className="text-2xs font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-2">
                         {String(index + 1).padStart(2, '0')}
                       </span>
                       <textarea
                         rows={2}
                         disabled={readOnly}
-                        className={`${fieldClass} resize-y min-h-[48px]`}
+                        className={`${fieldClass} resize-y min-h-12`}
                         placeholder="Question prompt"
                         value={q.prompt}
                         onChange={(e) => {
