@@ -36,10 +36,7 @@ import TestDashboard from './pages/portal/TestDashboard';
 import TestRunner from './pages/portal/TestRunner';
 import PublicTrack from './pages/public/PublicTrack';
 import PageLoader from './components/ui/PageLoader';
-<<<<<<< HEAD
 import { RouteTitle } from './hooks/use-page-title';
-=======
->>>>>>> origin/main
 
 function AssessmentRedirect() {
   const [params] = useSearchParams();
