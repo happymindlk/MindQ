@@ -11,6 +11,7 @@ import MindQReport from '../../features/mindq-report/mindq-report';
 import { REPORT_TITLE } from '../../features/mindq-report/report-copy';
 import { reportDownloadToast } from '../../features/mindq-report/report-download-toast';
 import { useReportData } from '../../features/mindq-report/use-report-data';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 export default function ClientCandidateReport() {
   const { candidateId } = useParams();
@@ -30,7 +31,7 @@ export default function ClientCandidateReport() {
     } catch (err) {
       toast({
         title: 'Download failed',
-        description: err instanceof Error ? err.message : 'Could not generate the PDF.',
+        description: friendlyErrorMessage(err, 'Could not generate the PDF.'),
         variant: 'error',
       });
     } finally {

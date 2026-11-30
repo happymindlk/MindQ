@@ -204,3 +204,8 @@ export function isTerminalSubmitConflict(err: unknown): boolean {
   if (e.code === 'ALREADY_SUBMITTED') return true;
   return isTimeExpired(e);
 }
+
+/** Strip trailing sentence punctuation so appending ". …" never yields "..". */
+export function withoutTrailingPunctuation(text: string): string {
+  return text.trim().replace(/[\s.!?…]+$/u, '');
+}

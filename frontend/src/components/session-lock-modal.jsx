@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import Button from './ui/Button';
 import Input from './ui/Input';
 import { maskEmail } from '../lib/mask-email';
+import { friendlyErrorMessage } from '../lib/friendly-error';
 
 const blockDismiss = (event) => event.preventDefault();
 
@@ -37,7 +38,7 @@ export default function SessionLockModal({
     try {
       await onUnlock(password);
     } catch (err) {
-      setError(err?.message || 'Incorrect password. Try again.');
+      setError(friendlyErrorMessage(err, 'Incorrect password. Try again.'));
       setPassword('');
     } finally {
       setSubmitting(false);

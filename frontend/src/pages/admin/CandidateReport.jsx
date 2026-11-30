@@ -9,6 +9,7 @@ import Skeleton, { SkeletonKpi, SkeletonRows } from '../../components/ui/Skeleto
 import { useToast } from '../../components/ui/useToast';
 import { adminApi, candidateStatus, maskEmail } from '../../lib/adminApi';
 import { reportDownloadToast } from '../../features/mindq-report/report-download-toast';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 /**
  * Narrative fields of a stored report synthesis; empty when the evaluation is
@@ -175,7 +176,7 @@ export default function CandidateReport() {
       const payload = await adminApi.getCandidateScorecard(candidateId);
       setData(payload);
     } catch (err) {
-      setLoadError(err.message || 'Failed to load report');
+      setLoadError(friendlyErrorMessage(err, 'Failed to load report'));
       setData(null);
     } finally {
       setIsLoading(false);
@@ -239,7 +240,7 @@ export default function CandidateReport() {
     try {
       toast(reportDownloadToast(await adminApi.downloadReport(candidateId)));
     } catch (err) {
-      toast({ title: 'Download failed', description: err.message, variant: 'error' });
+      toast({ title: 'Download failed', description: friendlyErrorMessage(err, 'Could not download the report.'), variant: 'error' });
     } finally {
       setDownloading(false);
     }

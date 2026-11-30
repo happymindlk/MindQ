@@ -6,6 +6,7 @@ import { PREVIEW_ACCESS_CODE, PREVIEW_CONFIG, PREVIEW_READY, readPreviewMessage 
 import type { PreviewConfigMessage } from '../lib/preview-protocol';
 import { NeonDrawer } from './neon-drawer';
 import { NeonButton, Pill } from './primitives';
+import { friendlyErrorMessage } from '../../../lib/friendly-error';
 
 interface LivePreviewDrawerProps {
   open: boolean;
@@ -39,7 +40,7 @@ export function LivePreviewDrawer({ open, onOpenChange, packageTitle, moduleIds,
       const tests = await libraryApi.previewPackage(moduleIds, moduleOverrides);
       setState({ status: 'ready', tests });
     } catch (err) {
-      setState({ status: 'error', message: err instanceof Error ? err.message : 'Could not build the preview.' });
+      setState({ status: 'error', message: friendlyErrorMessage(err, 'Could not build the preview.') });
     }
   }, [moduleIds, moduleOverrides]);
 
@@ -89,7 +90,7 @@ export function LivePreviewDrawer({ open, onOpenChange, packageTitle, moduleIds,
       }
       footer={
         <>
-          <div role="radiogroup" aria-label="Preview device" className="mr-auto inline-flex rounded-lg border border-slate-700 p-0.5">
+          <div role="radiogroup" aria-label="Preview device" className="mr-auto inline-flex rounded-lg border border-border p-0.5">
             {(
               [
                 { id: 'desktop', icon: Monitor, label: 'Desktop' },
@@ -103,8 +104,8 @@ export function LivePreviewDrawer({ open, onOpenChange, packageTitle, moduleIds,
                 aria-checked={device === id}
                 aria-label={label}
                 onClick={() => setDevice(id)}
-                className={`rounded-md p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-                  device === id ? 'bg-cyan-500/20 text-cyan-200' : 'text-slate-400 hover:text-white'
+                className={`rounded-md p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  device === id ? 'bg-primary/10 text-primary-text' : 'text-muted hover:text-foreground'
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -118,15 +119,15 @@ export function LivePreviewDrawer({ open, onOpenChange, packageTitle, moduleIds,
       }
     >
       {state.status === 'error' ? (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-3 text-sm text-rose-200">
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-3 text-sm text-rose-700 dark:text-rose-200">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           {state.message}
         </div>
       ) : (
         <div className="relative flex h-full min-h-[60vh] justify-center">
           {(state.status === 'loading' || !frameReady) && (
-            <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-sm text-slate-300" aria-live="polite">
-              <Loader2 className="h-4 w-4 animate-spin text-cyan-300" aria-hidden /> Building candidate preview…
+            <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-sm text-muted" aria-live="polite">
+              <Loader2 className="h-4 w-4 animate-spin text-primary-text" aria-hidden /> Building candidate preview…
             </div>
           )}
           <iframe
@@ -135,7 +136,7 @@ export function LivePreviewDrawer({ open, onOpenChange, packageTitle, moduleIds,
             src={PREVIEW_SRC}
             title="Candidate test preview"
             sandbox="allow-scripts allow-same-origin allow-forms"
-            className={`h-full min-h-[60vh] rounded-xl border border-slate-800 bg-white transition-all ${
+            className={`h-full min-h-[60vh] rounded-xl border border-border bg-white transition-all ${
               device === 'mobile' ? 'w-[390px]' : 'w-full'
             } ${frameReady ? 'opacity-100' : 'opacity-0'}`}
           />

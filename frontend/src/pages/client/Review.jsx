@@ -7,6 +7,7 @@ import Button from '../../components/ui/Button';
 import Badge from '../../components/ui/Badge';
 import { SkeletonRows } from '../../components/ui/Skeleton';
 import { clientApi } from '../../lib/clientApi';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 export default function ClientReview() {
   const { packageToken } = useParams();
@@ -25,7 +26,7 @@ export default function ClientReview() {
         const data = await clientApi.getBlindReview(packageToken);
         if (!cancelled) setPayload(data);
       } catch (err) {
-        if (!cancelled) setError(err.message || 'Review unavailable');
+        if (!cancelled) setError(friendlyErrorMessage(err, 'Review unavailable'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -50,7 +51,7 @@ export default function ClientReview() {
           : prev,
       );
     } catch (err) {
-      setApproveError(err.message || 'Approval failed');
+      setApproveError(friendlyErrorMessage(err, 'Approval failed'));
     } finally {
       setApproving(false);
     }

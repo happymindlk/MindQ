@@ -34,6 +34,7 @@ import {
   packageLifecycleStatus,
   pipelineStatus,
 } from '../../lib/pipeline-status';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 /**
  * Group a flat package list by corporate_id for accordion rows.
@@ -93,7 +94,7 @@ function HrInviteInline({ companyId, invitedEmail, onInvited }) {
       onInvited?.(result.email || trimmed);
       setEmail('');
     } catch (err) {
-      setError(err.message || 'Invite failed');
+      setError(friendlyErrorMessage(err, 'Invite failed'));
     } finally {
       setBusy(false);
     }
@@ -202,7 +203,7 @@ export default function AssessmentHistory() {
         setError(pkgResult.reason?.message || 'Failed to load assessment suites');
       }
     } catch (err) {
-      setError(err.message || 'Failed to load history');
+      setError(friendlyErrorMessage(err, 'Failed to load history'));
     } finally {
       setLoadingCompanies(false);
     }
@@ -217,7 +218,7 @@ export default function AssessmentHistory() {
         setPackagesByCompany(groupPackagesByCorporate(pkgRows || []));
         setPackagesLoaded(true);
       } catch (err) {
-        setError(err.message || 'Failed to load assessment suites');
+        setError(friendlyErrorMessage(err, 'Failed to load assessment suites'));
       } finally {
         setLoadingPackages((prev) => ({ ...prev, [corpId]: false }));
       }
@@ -231,7 +232,7 @@ export default function AssessmentHistory() {
       const cand = await adminApi.getCandidates(pkgId);
       setCandidatesByPackage((prev) => ({ ...prev, [pkgId]: cand || [] }));
     } catch (err) {
-      setError(err.message || 'Failed to load candidates');
+      setError(friendlyErrorMessage(err, 'Failed to load candidates'));
     } finally {
       setLoadingCandidates((prev) => ({ ...prev, [pkgId]: false }));
     }
@@ -300,7 +301,7 @@ export default function AssessmentHistory() {
     try {
       await adminApi.downloadReport(candidateId);
     } catch (err) {
-      setError(err.message || 'Failed to download report');
+      setError(friendlyErrorMessage(err, 'Failed to download report'));
     } finally {
       setDownloadingId(null);
     }
@@ -322,7 +323,7 @@ export default function AssessmentHistory() {
       toast({
         variant: 'error',
         title: 'Reset failed',
-        description: err.message || 'Failed to reset assessment',
+        description: friendlyErrorMessage(err, 'Failed to reset assessment'),
       });
     } finally {
       setIsResetting(false);
@@ -346,7 +347,7 @@ export default function AssessmentHistory() {
       toast({
         variant: 'error',
         title: 'Delete failed',
-        description: err.message || 'Failed to delete candidate',
+        description: friendlyErrorMessage(err, 'Failed to delete candidate'),
       });
     } finally {
       setIsDeleting(false);

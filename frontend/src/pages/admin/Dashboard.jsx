@@ -11,6 +11,7 @@ import CorporateModal from './corporates/corporate-modal';
 import Modal from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/useToast';
 import { filterCorporates, useCorporates } from './corporates/use-corporates';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 const GRID = 'grid grid-cols-1 lg:grid-cols-2 gap-4';
 
@@ -125,7 +126,7 @@ export default function Dashboard() {
       toast({
         variant: 'error',
         title: 'Delete failed',
-        description: err.message || 'Something went wrong. Try again.',
+        description: friendlyErrorMessage(err, 'Something went wrong. Try again.'),
       });
     } finally {
       setIsDeleting(false);

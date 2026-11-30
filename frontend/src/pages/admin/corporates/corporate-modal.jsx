@@ -5,6 +5,7 @@ import Input from '../../../components/ui/Input';
 import Button from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/useToast';
 import CorporateLogo from './corporate-logo';
+import { friendlyErrorMessage } from '../../../lib/friendly-error';
 
 const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
@@ -289,7 +290,7 @@ export default function CorporateModal({ isOpen, corporate, onClose, onSave }) {
       }
       onClose();
     } catch (err) {
-      const message = err.message || 'Something went wrong. Try again.';
+      const message = friendlyErrorMessage(err, 'Something went wrong. Try again.');
       setSubmitError(message);
       toast({ variant: 'error', title: isEdit ? 'Update failed' : 'Create failed', description: message });
     } finally {

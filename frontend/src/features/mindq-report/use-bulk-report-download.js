@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../components/ui/useToast';
 import { clientApi } from '../../lib/clientApi';
 import { isReportReady } from './report-readiness';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 /**
  * Bulk-download every completed MindQ Report in a package as one server ZIP.
@@ -53,7 +54,7 @@ export function useBulkReportDownload({ packageId, packageTitle, candidates }) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
         toast({
           title: 'Bulk download failed',
-          description: err instanceof Error ? err.message : 'Could not generate reports.',
+          description: friendlyErrorMessage(err, 'Could not generate reports.'),
           variant: 'error',
         });
       }

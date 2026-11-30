@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cachedQuery, DEFAULT_STALE_TIME_MS } from '../../lib/query-cache';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 const POLL_DELAYS_MS = [3000, 3000, 5000, 5000, 8000, 8000, 13000, 13000];
 const POLL_MAX_DELAY_MS = 15000;
@@ -87,7 +88,7 @@ export function useReportData(candidateId, fetchReportData) {
         if (!cancelled) setData(payload);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Report unavailable');
+        if (!cancelled) setError(friendlyErrorMessage(err, 'Report unavailable'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

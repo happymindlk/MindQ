@@ -8,6 +8,7 @@ import EmptyState from '../../components/ui/EmptyState';
 import PageHeader from '../../components/ui/PageHeader';
 import { SkeletonTable } from '../../components/ui/Skeleton';
 import { API_ORIGIN } from '../../lib/api-origin';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 const API_BASE = `${API_ORIGIN}/api/v1`;
 
@@ -50,7 +51,7 @@ export default function PublicTrack() {
       }
       setData(await res.json());
     } catch (err) {
-      setError(err.message || 'Failed to load tracker');
+      setError(friendlyErrorMessage(err, 'Failed to load tracker'));
       setData(null);
     } finally {
       setLoading(false);

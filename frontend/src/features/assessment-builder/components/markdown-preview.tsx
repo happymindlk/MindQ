@@ -17,7 +17,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
         return <em key={key}>{token.value}</em>;
       case 'code':
         return (
-          <code key={key} className="rounded bg-slate-800/80 px-1 py-0.5 font-mono text-[0.9em]">
+          <code key={key} className="rounded bg-foreground/10 px-1 py-0.5 font-mono text-[0.9em]">
             {token.value}
           </code>
         );

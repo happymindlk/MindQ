@@ -4,6 +4,7 @@ import Input from './ui/Input';
 import { useToast } from './ui/useToast';
 import { useAuth } from '../context/useAuth';
 import { adminApi } from '../lib/adminApi';
+import { friendlyErrorMessage } from '../lib/friendly-error';
 
 /**
  * Dense invite control: email + Send Invite. Used on Library and Tracker.
@@ -43,7 +44,7 @@ export default function InviteCandidateForm({
     } catch (err) {
       toast({
         title: 'Invite failed',
-        description: err.message,
+        description: friendlyErrorMessage(err, 'Could not send the invite.'),
         variant: 'error',
       });
     } finally {

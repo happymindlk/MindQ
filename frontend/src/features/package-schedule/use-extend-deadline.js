@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { adminApi } from '../../lib/adminApi';
 import { fromSriLankaInputValue, toSriLankaInputValue } from './sri-lanka-time';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 const DAY_MS = 86400000;
 
@@ -71,7 +72,7 @@ export function useExtendDeadline(pkg, onSaved) {
         const updated = await adminApi.updatePackageSchedule(pkg.id, closeIso);
         onSaved(updated);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to update deadline');
+        setError(friendlyErrorMessage(err, 'Failed to update deadline'));
       } finally {
         setSaving(false);
       }
