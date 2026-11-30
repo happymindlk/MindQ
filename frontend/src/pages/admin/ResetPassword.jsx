@@ -9,13 +9,19 @@ import ToastProvider from '../../components/ui/Toast';
 import { useToast } from '../../components/ui/useToast';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
 import { supabase } from '../../lib/supabaseClient';
+import { clearRecovery, getRecoveryState } from '../../lib/password-recovery';
 import { MIN_PASSWORD_LENGTH, validatePasswordChange } from './use-change-password';
+
+const INVALID_LINK_MESSAGE =
+  'This reset link is invalid or has expired. Request a new one from the sign-in page.';
 
 /**
  * Completes a recovery session from the email link and sets a new password.
  *
- * Supabase delivers tokens in the URL hash; ``detectSessionInUrl`` establishes
- * the recovery session. We then call ``updateUser({ password })``.
+ * Supabase delivers tokens in the URL hash (or ``?code=`` for PKCE);
+ * ``detectSessionInUrl`` establishes the recovery session during client init,
+ * possibly on another route (Site URL fallback) before ``RecoveryRedirect``
+ * sends the user here. We then call ``updateUser({ password })``.
  */
 function ResetPasswordForm() {
   const navigate = useNavigate();
@@ -34,6 +40,21 @@ function ResetPasswordForm() {
   useEffect(() => {
     let cancelled = false;
     let timerId = 0;
+
+    const failLink = () => {
+      // Let the user leave (forgot-password, login) without RecoveryRedirect
+      // bouncing them back here.
+      clearRecovery();
+      setSessionError(INVALID_LINK_MESSAGE);
+    };
+
+    // GoTrue appended #error_code=… (expired / already-used link).
+    if (getRecoveryState()?.error) {
+      failLink();
+      return () => {
+        cancelled = true;
+      };
+    }
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
       if (cancelled) return;
@@ -56,9 +77,7 @@ function ResetPasswordForm() {
           if (again.session) {
             setReady(true);
           } else {
-            setSessionError(
-              'This reset link is invalid or has expired. Request a new one from the sign-in page.',
-            );
+            failLink();
           }
         });
       }, 1200);
@@ -81,6 +100,7 @@ function ResetPasswordForm() {
     try {
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) throw error;
+      clearRecovery();
       await supabase.auth.signOut({ scope: 'local' });
       toast({
         variant: 'success',
@@ -97,6 +117,13 @@ function ResetPasswordForm() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  // Backing out abandons the recovery session; drop it so the sign-in page
+  // is not redirected straight back here.
+  const abandonRecovery = () => {
+    clearRecovery();
+    void supabase.auth.signOut({ scope: 'local' });
   };
 
   return (
@@ -214,6 +241,7 @@ function ResetPasswordForm() {
 
               <Link
                 to="/admin/login"
+                onClick={abandonRecovery}
                 className="inline-flex w-full items-center justify-center gap-1.5 rounded-md py-1 text-sm text-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />

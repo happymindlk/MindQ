@@ -314,7 +314,8 @@ export function ModuleEditorDrawer({
     if (!editor) return;
     setEditorError(null);
     try {
-      await detail.saveQuestion(payload, editor.questionId);
+      const updated = await detail.saveQuestion(payload, editor.questionId);
+      if (updated) onModuleChanged(updated);
       toast({ title: editor.questionId ? 'Question updated' : 'Question added', variant: 'success' });
       setEditor(null);
     } catch (err) {
@@ -338,7 +339,8 @@ export function ModuleEditorDrawer({
       return;
     }
     try {
-      await detail.removeQuestion(questionId);
+      const updated = await detail.removeQuestion(questionId);
+      if (updated) onModuleChanged(updated);
       toast({ title: 'Question removed', variant: 'success' });
     } catch (err) {
       handleError(err, 'Could not remove this question.');

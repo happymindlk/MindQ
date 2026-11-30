@@ -1,4 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
+import { captureRecoveryFromUrl, clearRecovery, markRecoveryPending } from './password-recovery';
+
+// Must run before createClient: detectSessionInUrl strips the recovery hash.
+captureRecoveryFromUrl();
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -37,3 +41,10 @@ export const supabase = createClient(
     },
   }
 );
+
+// A recovery link that landed on the Site URL (e.g. ``/``) still fires this
+// event; the router uses the flag to show /admin/reset-password.
+supabase.auth.onAuthStateChange((event) => {
+  if (event === 'PASSWORD_RECOVERY') markRecoveryPending();
+  else if (event === 'SIGNED_OUT') clearRecovery();
+});

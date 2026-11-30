@@ -79,6 +79,10 @@ class AdminForgotPasswordRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
+    # Absolute ``{origin}/admin/reset-password`` URL built by the browser.
+    # Only honoured when the origin is on our CORS allow-list; otherwise the
+    # server falls back to FRONTEND_URL.
+    redirect_to: str | None = Field(default=None, max_length=2048)
 
 
 class AdminForgotPasswordResponse(BaseModel):

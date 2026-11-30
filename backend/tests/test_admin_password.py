@@ -112,3 +112,71 @@ def test_change_password_requires_bearer(app):
         json={"current_password": "old-secret1", "new_password": "new-secret1"},
     )
     assert res.status_code == 401
+
+
+def test_forgot_password_forwards_redirect_to(app):
+    client = TestClient(app)
+    with patch(
+        "app.api.v1.admin_auth.request_admin_password_reset",
+        new=AsyncMock(return_value=RESET_CONFIRMATION),
+    ) as reset:
+        res = client.post(
+            "/admin/auth/forgot-password",
+            json={
+                "email": "ops@mindq.com",
+                "redirect_to": "https://mindq.pages.dev/admin/reset-password",
+            },
+        )
+
+    assert res.status_code == 200
+    assert reset.await_args.args[2] == "https://mindq.pages.dev/admin/reset-password"
+
+
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [
+        (None, "https://app.example.test/admin/reset-password"),
+        ("", "https://app.example.test/admin/reset-password"),
+        (
+            "https://mindq.pages.dev/admin/reset-password",
+            "https://mindq.pages.dev/admin/reset-password",
+        ),
+        (
+            "https://mindq.pages.dev/admin/reset-password/",
+            "https://mindq.pages.dev/admin/reset-password",
+        ),
+        # Untrusted origin, wrong path, extras, or credentials → fallback.
+        ("https://evil.example.com/admin/reset-password", "https://app.example.test/admin/reset-password"),
+        ("https://evil.pages.dev/admin/reset-password", "https://app.example.test/admin/reset-password"),
+        ("https://mindq.pages.dev/admin/dashboard", "https://app.example.test/admin/reset-password"),
+        ("https://mindq.pages.dev/admin/reset-password?next=x", "https://app.example.test/admin/reset-password"),
+        ("https://u:p@mindq.pages.dev/admin/reset-password", "https://app.example.test/admin/reset-password"),
+        ("javascript:alert(1)", "https://app.example.test/admin/reset-password"),
+    ],
+)
+def test_resolve_reset_redirect(requested, expected):
+    from app.services import admin_password
+
+    with patch.object(
+        admin_password, "resolve_frontend_origin", return_value="https://app.example.test"
+    ):
+        assert admin_password.resolve_reset_redirect(requested) == expected
+
+
+@pytest.mark.asyncio
+async def test_request_reset_uses_validated_redirect():
+    from app.services import admin_password
+
+    with (
+        patch.object(admin_password, "find_ops_role_for_email", new=AsyncMock(return_value="admin")),
+        patch.object(admin_password, "resolve_frontend_origin", return_value="https://app.example.test"),
+        patch.object(
+            admin_password, "generate_password_recovery_link", return_value="https://link"
+        ) as gen,
+        patch.object(admin_password, "send_admin_password_reset_email", new=AsyncMock()),
+    ):
+        await admin_password.request_admin_password_reset(
+            MagicMock(), "ops@mindq.com", "https://evil.example.com/admin/reset-password"
+        )
+
+    gen.assert_called_once_with("ops@mindq.com", "https://app.example.test/admin/reset-password")
