@@ -20,7 +20,7 @@ async function writeClipboard(text) {
 }
 
 const actionClass =
-  'inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas';
+  'inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primaryfocus-visible:ring-offset-2 focus-visible:ring-offset-canvas';
 
 /** @param {{ pkg: object, companyName: string }} props */
 export default function CandidateShareBanner({ pkg, companyName }) {
@@ -68,7 +68,7 @@ export default function CandidateShareBanner({ pkg, companyName }) {
         <button
           type="button"
           onClick={() => copy(url, 'Candidate link copied')}
-          className={`${actionClass} bg-indigo-600 text-white hover:bg-indigo-700 active:bg-indigo-800`}
+          className={`${actionClass} border border-border bg-surface text-foreground hover:border-muted/40 hover:bg-surface-raised`}
         >
           <Copy className="h-3.5 w-3.5" aria-hidden="true" />
           Copy Candidate Link

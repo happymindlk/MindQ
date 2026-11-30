@@ -72,7 +72,7 @@ function CorporatePackageCard({ pkg, corporateId, onShare, onShareWithCandidates
 
       <div className="mt-auto flex flex-wrap items-center gap-2">
         {pkg.status === 'published' && (
-          <Button variant="accent" size="sm" onClick={() => onShare(pkg)}>
+          <Button variant="secondary" size="sm" onClick={() => onShare(pkg)}>
             <Send className="w-3.5 h-3.5" aria-hidden="true" />
             Share with HR
           </Button>

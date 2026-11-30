@@ -61,7 +61,7 @@ function CorporateFilterBar({ value, onChange, onSearch, onReset, canReset }) {
           onChange={(event) => onChange(event.target.value)}
         />
       </div>
-      <Button type="submit" variant="primary" size="md">
+      <Button type="submit" variant="secondary" size="md">
         Search
       </Button>
       <Button type="button" variant="secondary" size="md" onClick={onReset} disabled={!canReset}>
@@ -204,7 +204,7 @@ export default function Dashboard() {
           isLoading || error ? 'Client companies, HR contacts, and branding.' : countLabel
         }
         actions={
-          <Button variant="accent" size="sm" onClick={openCreate}>
+          <Button variant="primary" size="sm" onClick={openCreate}>
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             Create Corporate
           </Button>

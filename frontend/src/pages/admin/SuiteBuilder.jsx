@@ -1135,6 +1135,7 @@ export default function SuiteBuilder() {
           {!locked && packageId && (
             <Button
               size="sm"
+              variant="secondary"
               onClick={onUpdateDraft}
               disabled={isUpdating || isPublishing}
               isLoading={isUpdating}
@@ -1149,7 +1150,7 @@ export default function SuiteBuilder() {
           )}
           <Button
             size="sm"
-            variant="secondary"
+            variant="primary"
             onClick={onPublish}
             disabled={locked || isPublishing}
             isLoading={isPublishing}
@@ -1411,6 +1412,7 @@ export default function SuiteBuilder() {
                     <Button
                       type="button"
                       size="sm"
+                      variant="secondary"
                       disabled={readOnly || !libraryPickId || selectedIds.has(libraryPickId)}
                       onClick={() => {
                         const mod = moduleById.get(libraryPickId);
