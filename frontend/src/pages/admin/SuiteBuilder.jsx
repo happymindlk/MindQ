@@ -1101,10 +1101,10 @@ export default function SuiteBuilder() {
     : '';
 
   return (
-    <div className="h-[calc(100vh-5.5rem)] min-h-[32rem] flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-3 shrink-0">
+    <div className="flex flex-col gap-3 lg:h-[calc(100vh-5.5rem)] lg:min-h-[32rem]">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shrink-0">
         <h1 className="text-xl font-semibold tracking-normal text-slate-900 dark:text-slate-100">Suite Builder</h1>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Badge variant={locked ? 'locked' : 'draft'} showDot>
             {locked ? 'Published (Locked)' : 'Draft (Editable)'}
           </Badge>
@@ -1186,8 +1186,8 @@ export default function SuiteBuilder() {
         onReorder={setCartIds}
         onAdd={onComposerAdd}
       >
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-3 min-h-0">
-        <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col min-h-0">
+      <div className="grid grid-cols-1 gap-3 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:min-h-0">
+        <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col lg:min-h-0">
           <div className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800">
             <p className="uppercase tracking-wider text-xs text-slate-500 dark:text-slate-400 mb-2">
               Published Modules
@@ -1200,7 +1200,7 @@ export default function SuiteBuilder() {
               aria-label="Search assessments"
             />
           </div>
-          <div className="flex-1 overflow-y-auto">
+          <div className="max-h-[60vh] overflow-y-auto lg:max-h-none lg:flex-1">
             <ComposerLibraryPane
               modules={catalog}
               search={search}
@@ -1214,8 +1214,8 @@ export default function SuiteBuilder() {
           </div>
         </section>
 
-        <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-surface flex flex-col min-h-0">
-          <div className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 space-y-3 max-h-[55%] overflow-y-auto shrink-0">
+        <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-surface flex flex-col lg:min-h-0">
+          <div className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 space-y-3 shrink-0 lg:max-h-[55%] lg:overflow-y-auto">
             <p className="uppercase tracking-wider text-xs text-slate-500 dark:text-slate-400">Assessment Suite</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
@@ -1358,7 +1358,7 @@ export default function SuiteBuilder() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-3">
+          <div className="p-3 space-y-3 lg:flex-1 lg:overflow-y-auto">
             <ComposerSequence
               cartIds={cart.map((m) => m.id)}
               locked={readOnly}

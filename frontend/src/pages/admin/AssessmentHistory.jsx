@@ -101,16 +101,18 @@ function HrInviteInline({ companyId, invitedEmail, onInvited }) {
   };
 
   return (
-    <div
-      className="flex flex-col items-end gap-1 shrink-0"
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      {invitedEmail ? (
-        <Badge variant="success" className="text-[10px]">
-          HR Access: {invitedEmail}
-        </Badge>
-      ) : null}
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <span className="text-xs font-medium text-slate-600 dark:text-slate-300">HR access</span>
+        {invitedEmail ? (
+          <Badge variant="success" className="text-[10px] max-w-full">
+            <span className="truncate">{invitedEmail}</span>
+          </Badge>
+        ) : (
+          <span className="text-xs text-slate-500 dark:text-slate-400">Not invited yet</span>
+        )}
+      </div>
+      <div className="flex flex-col gap-1 sm:items-end">
       <form onSubmit={submit} className="flex items-center gap-1.5">
         <input
           type="email"
@@ -119,7 +121,7 @@ function HrInviteInline({ companyId, invitedEmail, onInvited }) {
           onChange={(e) => setEmail(e.target.value)}
           placeholder="hr@company.com"
           aria-label="HR invite email"
-          className="h-8 w-40 sm:w-48 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs px-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+          className="h-8 min-w-0 flex-1 sm:flex-none sm:w-56 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 text-xs px-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
         />
         <Button
           type="submit"
@@ -131,7 +133,8 @@ function HrInviteInline({ companyId, invitedEmail, onInvited }) {
           Send Access
         </Button>
       </form>
-      {error && <p className="text-[10px] text-rose-600 dark:text-rose-400 max-w-[220px] text-right">{error}</p>}
+      {error && <p className="text-[10px] text-rose-600 dark:text-rose-400 sm:max-w-[260px] sm:text-right">{error}</p>}
+      </div>
     </div>
   );
 }
@@ -419,17 +422,19 @@ export default function AssessmentHistory() {
                       {corp.package_count ?? 0} active pkgs
                     </span>
                   </button>
-                  <HrInviteInline
-                    companyId={corp.id}
-                    invitedEmail={hrEmail}
-                    onInvited={(email) =>
-                      setHrEmails((prev) => ({ ...prev, [corp.id]: email }))
-                    }
-                  />
                 </div>
 
                 <AccordionPanel open={corpOpen}>
                   <div className="bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800">
+                    <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+                      <HrInviteInline
+                        companyId={corp.id}
+                        invitedEmail={hrEmail}
+                        onInvited={(email) =>
+                          setHrEmails((prev) => ({ ...prev, [corp.id]: email }))
+                        }
+                      />
+                    </div>
                     {loadingPackages[corp.id] && (
                       <div className="px-4 py-3">
                         <SkeletonRows rows={3} />
@@ -459,7 +464,7 @@ export default function AssessmentHistory() {
 
                       return (
                         <div key={pkg.id} className="border-b border-slate-200 dark:border-slate-800 last:border-b-0">
-                          <div className="flex items-center gap-2 pl-8 pr-4 py-2.5 hover:bg-slate-100/70 dark:hover:bg-slate-900/80 transition-colors">
+                          <div className="flex items-center gap-2 pl-4 sm:pl-8 pr-4 py-2.5 hover:bg-slate-100/70 dark:hover:bg-slate-900/80 transition-colors">
                             <button
                               type="button"
                               onClick={() => togglePackage(corp.id, pkg.id)}
@@ -508,14 +513,14 @@ export default function AssessmentHistory() {
                                 className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                               >
                                 <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
-                                Extend deadline
+                                <span className="hidden sm:inline">Extend deadline</span>
                               </button>
                             )}
                           </div>
 
                           <AccordionPanel open={pkgOpen}>
-                            <div className="pl-14 pr-4 pb-3 bg-slate-50 dark:bg-slate-950/60">
-                              <div className="flex justify-end mb-2">
+                            <div className="px-4 pb-3 md:pl-14 bg-slate-50 dark:bg-slate-950/60">
+                              <div className="flex sm:justify-end mb-2">
                                 <InviteCandidateForm
                                   packageId={pkg.id}
                                   corporateId={corp.id}
@@ -538,11 +543,11 @@ export default function AssessmentHistory() {
                                       (c) => (c.technical_score ?? c.avg_score) != null,
                                     );
                                     const gridCols = showScore
-                                      ? 'grid-cols-[1.4fr_0.8fr_0.5fr_0.5fr_0.7fr_0.4fr]'
-                                      : 'grid-cols-[1.4fr_0.8fr_0.5fr_0.7fr_0.4fr]';
+                                      ? 'md:grid-cols-[1.4fr_0.8fr_0.5fr_0.5fr_0.7fr_0.4fr]'
+                                      : 'md:grid-cols-[1.4fr_0.8fr_0.5fr_0.7fr_0.4fr]';
                                     return (
                                       <>
-                                  <li className={`grid ${gridCols} gap-2 px-3 py-1.5 text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60`}>
+                                  <li className={`hidden md:grid ${gridCols} gap-2 px-3 py-1.5 text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60`}>
                                     <span>Name / Email</span>
                                     <span>Progress</span>
                                     {showScore && <span>Score</span>}
@@ -557,7 +562,7 @@ export default function AssessmentHistory() {
                                     const completed = status === 'completed';
                                     return (
                                       <li key={cand.id}>
-                                        <div className={`grid ${gridCols} gap-2 px-3 py-2 hover:bg-slate-100/70 dark:hover:bg-slate-900/80 transition-colors`}>
+                                        <div className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1.5 md:gap-2 ${gridCols} px-3 py-2.5 md:py-2 hover:bg-slate-100/70 dark:hover:bg-slate-900/80 transition-colors`}>
                                           <button
                                             type="button"
                                             onClick={() =>
@@ -572,12 +577,15 @@ export default function AssessmentHistory() {
                                               {maskEmail(cand.email)}
                                             </span>
                                           </button>
+                                          <div className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1 md:contents">
                                           <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums self-center">
+                                            <span className="md:hidden">Progress </span>
                                             {cand.completed_assessments}/
                                             {cand.total_assessments}
                                           </span>
                                           {showScore && (
                                             <span className="text-xs text-slate-900 dark:text-slate-100 tabular-nums self-center">
+                                              <span className="md:hidden text-slate-500 dark:text-slate-400">Score </span>
                                               {score != null ? `${score}%` : '-'}
                                             </span>
                                           )}
@@ -585,9 +593,11 @@ export default function AssessmentHistory() {
                                             <StatusBadge status={status} />
                                           </span>
                                           <span className="text-xs text-slate-500 dark:text-slate-400 self-center">
+                                            <span className="md:hidden">Completed </span>
                                             {formatDate(cand.completed_at)}
                                           </span>
-                                          <span className="self-center flex justify-end gap-0.5">
+                                          </div>
+                                          <span className="col-start-2 row-start-1 md:col-start-auto md:row-start-auto self-center flex justify-end gap-0.5">
                                             {completed && (
                                               <button
                                                 type="button"
