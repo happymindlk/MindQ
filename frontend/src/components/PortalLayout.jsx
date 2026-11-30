@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import BrandLogo from './BrandLogo';
 import PortalFooter from './PortalFooter';
 import SupportModal from './SupportModal';
@@ -7,6 +7,7 @@ import ToastProvider from './ui/Toast';
 import RouteErrorBoundary from './route-error-boundary';
 import ThemeToggle from './ThemeToggle';
 import PortalLogoutButton from './portal-logout-button';
+import { isPortalLoginPath } from './portal-logout-path';
 import KeepAliveOutlet from './keep-alive-outlet';
 import { PORTAL_KEEP_PATTERNS } from './keep-alive-routes';
 import { api } from '../api/client';
@@ -20,27 +21,56 @@ import { cachedQuery } from '../lib/query-cache';
 /**
  * Candidate assessment shell. Shares Design System tokens with admin Operate surfaces.
  */
-export default function PortalLayout() {
-  const [hasSession, setHasSession] = useState(
-    () => typeof window !== 'undefined' && Boolean(localStorage.getItem('candidateToken')),
-  );
-  const brandTo = hasSession ? '/portal/dashboard' : '/portal';
+function readCandidateToken() {
+  try {
+    return localStorage.getItem('candidateToken');
+  } catch {
+    return null;
+  }
+}
 
-  // Warm the candidate dashboard once at the shell so remounts hit cache.
-  // A 401 from an expired JWT clears local session quietly (no toast).
+export default function PortalLayout() {
+  const { pathname } = useLocation();
+  // The token that has been confirmed against the API. Header auth actions key
+  // off this rather than raw localStorage so a stale JWT never flashes them in.
+  const [verifiedToken, setVerifiedToken] = useState(null);
+  const hasSession = verifiedToken !== null;
+  const brandTo = hasSession ? '/portal/dashboard' : '/portal';
+  const onLoginRoute = isPortalLoginPath(pathname);
+
+  // Re-read the token on navigation so a fresh OTP login (or a logout) is
+  // picked up. Verifying also warms the dashboard cache for remounts; a 401
+  // from an expired JWT clears the local session quietly (no toast).
+  // The login route runs its own stale-session check, so skip it there.
   useEffect(() => {
-    if (!hasSession) return undefined;
-    void cachedQuery(CANDIDATE_DASHBOARD_KEY, () => api.candidate.getDashboard()).catch(
+    const token = readCandidateToken();
+    if (!token) {
+      setVerifiedToken(null);
+      return undefined;
+    }
+    if (token === verifiedToken || onLoginRoute) return undefined;
+
+    let cancelled = false;
+    cachedQuery(CANDIDATE_DASHBOARD_KEY, () => api.candidate.getDashboard()).then(
+      () => {
+        if (!cancelled) setVerifiedToken(token);
+      },
       (err) => {
+        if (cancelled) return;
         const status = err instanceof ApiError ? err.status : err?.status;
         if (status === 401) {
           clearLocalCandidateSession();
-          setHasSession(false);
+          setVerifiedToken(null);
+        } else {
+          // Network/5xx: the token was not rejected, keep the session usable.
+          setVerifiedToken(token);
         }
       },
     );
-    return undefined;
-  }, [hasSession]);
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname, onLoginRoute, verifiedToken]);
 
   return (
     <ToastProvider>
@@ -57,7 +87,7 @@ export default function PortalLayout() {
             <div className="flex items-center gap-2 shrink-0">
               <p className="text-xs font-medium text-muted hidden sm:block">Assessment Portal</p>
               <ThemeToggle />
-              <PortalLogoutButton />
+              <PortalLogoutButton hasSession={hasSession} />
             </div>
           </div>
         </header>

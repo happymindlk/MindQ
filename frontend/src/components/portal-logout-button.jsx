@@ -4,21 +4,31 @@ import { LogOut } from 'lucide-react';
 import { clearCandidateSession } from '../features/candidate-auth/candidate-otp-api';
 import Button from './ui/Button';
 import Modal from './ui/Modal';
-import { isPortalTestRunnerPath, portalLoginPathAfterLogout } from './portal-logout-path';
+import {
+  isPortalLoginPath,
+  isPortalTestRunnerPath,
+  portalLoginPathAfterLogout,
+} from './portal-logout-path';
 
 /**
  * Header logout control for the authenticated candidate portal.
- * Hidden on `/portal/test/...` so candidates cannot end the session mid-test.
+ *
+ * Session state is owned by `PortalLayout`, which only reports `hasSession`
+ * once the stored token has been verified — reading localStorage here made
+ * the button flash in for stale tokens and vanish after the 401.
+ * Hidden on the login routes and on `/portal/test/...` so candidates cannot
+ * end the session mid-test.
+ *
+ * @param {object} props
+ * @param {boolean} props.hasSession - True once the candidate session is verified.
  */
-export default function PortalLogoutButton() {
+export default function PortalLogoutButton({ hasSession }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const hasSession =
-    typeof window !== 'undefined' && Boolean(localStorage.getItem('candidateToken'));
-  const hideOnRunner = isPortalTestRunnerPath(pathname);
+  const hideOnRoute = isPortalTestRunnerPath(pathname) || isPortalLoginPath(pathname);
 
   const handleConfirmLogout = useCallback(async () => {
     if (loggingOut) return;
@@ -33,7 +43,7 @@ export default function PortalLogoutButton() {
     }
   }, [loggingOut, navigate]);
 
-  if (!hasSession || hideOnRunner) {
+  if (!hasSession || hideOnRoute) {
     return null;
   }
 
@@ -42,7 +52,7 @@ export default function PortalLogoutButton() {
       <button
         type="button"
         onClick={() => setConfirmOpen(true)}
-        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-muted transition-colors hover:bg-surface-raised hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-muted transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         aria-label="Log out"
       >
         <LogOut className="h-3.5 w-3.5" aria-hidden="true" />

@@ -4,7 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PortalLogoutButton from './portal-logout-button';
-import { isPortalTestRunnerPath, portalLoginPathAfterLogout } from './portal-logout-path';
+import {
+  isPortalLoginPath,
+  isPortalTestRunnerPath,
+  portalLoginPathAfterLogout,
+} from './portal-logout-path';
 
 const clearCandidateSession = vi.fn();
 
@@ -17,7 +21,7 @@ function LocationProbe() {
   return <div data-testid="location">{`${pathname}${search}`}</div>;
 }
 
-function renderAt(path) {
+function renderAt(path, { hasSession = true } = {}) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -25,7 +29,7 @@ function renderAt(path) {
           path="*"
           element={
             <>
-              <PortalLogoutButton />
+              <PortalLogoutButton hasSession={hasSession} />
               <LocationProbe />
             </>
           }
@@ -41,6 +45,14 @@ describe('portal logout helpers', () => {
     expect(isPortalTestRunnerPath('/portal/test')).toBe(true);
     expect(isPortalTestRunnerPath('/portal/dashboard')).toBe(false);
     expect(isPortalTestRunnerPath('/portal')).toBe(false);
+  });
+
+  it('detects the candidate login routes', () => {
+    expect(isPortalLoginPath('/portal')).toBe(true);
+    expect(isPortalLoginPath('/portal/')).toBe(true);
+    expect(isPortalLoginPath('/candidate/login')).toBe(true);
+    expect(isPortalLoginPath('/portal/dashboard')).toBe(false);
+    expect(isPortalLoginPath('/portal/guidelines')).toBe(false);
   });
 
   it('preserves the package code on the login redirect path', () => {
@@ -91,8 +103,13 @@ describe('PortalLogoutButton', () => {
     expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
   });
 
+  it('is hidden on the login route even with a session', () => {
+    renderAt('/portal');
+    expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
+  });
+
   it('is hidden when the candidate is not signed in', () => {
-    renderAt('/portal/dashboard');
+    renderAt('/portal/dashboard', { hasSession: false });
     expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
   });
 });
