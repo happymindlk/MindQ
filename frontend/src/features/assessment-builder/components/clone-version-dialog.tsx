@@ -46,7 +46,7 @@ export function CloneVersionDialog({ module, open, onOpenChange, onConfirm, clon
       <div className="space-y-3 text-sm">
         <div className="rounded-xl border border-purple-200 bg-purple-50 p-4 text-xs leading-relaxed text-purple-900 dark:border-purple-800/60 dark:bg-purple-950/30 dark:text-purple-200">
           <div className="flex items-start gap-2.5">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#7048E2] dark:text-purple-400" aria-hidden />
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary dark:text-purple-400" aria-hidden />
             <span>
               {reason} Editing questions, weights, or timing in place would invalidate scores already collected.
             </span>

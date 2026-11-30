@@ -6,6 +6,7 @@ import { clientApi } from '../../lib/clientApi';
 import { cachedQuery } from '../../lib/query-cache';
 import { CLIENT_DASHBOARD_KEY } from './use-client-dashboard';
 import { useClientSession } from './use-client-session';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 const CODE_LENGTH = 6;
 /**
@@ -92,7 +93,7 @@ export default function ClientLogin() {
       setStep('code');
       setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
-      setError(err.message || 'Could not send code');
+      setError(friendlyErrorMessage(err, 'Could not send code'));
       if (err.status === 429 && err.retryAfterSeconds > 0) {
         setCooldown(err.retryAfterSeconds);
       }
@@ -120,7 +121,7 @@ export default function ClientLogin() {
       session = await clientApi.verifyOtp(email.trim().toLowerCase(), code, tempToken);
       signIn(session);
     } catch (err) {
-      setError(err.message || 'Invalid code');
+      setError(friendlyErrorMessage(err, 'Invalid code'));
       return;
     } finally {
       setLoading(false);
@@ -130,7 +131,7 @@ export default function ClientLogin() {
       void cachedQuery(CLIENT_DASHBOARD_KEY, () => clientApi.getDashboard()).catch(() => undefined);
       navigate(returnTo, { replace: true });
     } catch (err) {
-      setError(err.message || 'Signed in, but the workspace could not be opened.');
+      setError(friendlyErrorMessage(err, 'Signed in, but the workspace could not be opened.'));
     }
   };
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../lib/api-error';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 import {
   establishAdminSession,
   requestAdminOtp,
@@ -13,7 +14,7 @@ export const RESEND_COOLDOWN_SECONDS = 120;
 export type AdminLoginStep = 'credentials' | 'otp';
 
 function message(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
+  return friendlyErrorMessage(err, fallback);
 }
 
 function isExpiredSession(err: unknown): boolean {

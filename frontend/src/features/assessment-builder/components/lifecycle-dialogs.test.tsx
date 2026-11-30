@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ArchiveDialog } from './archive-dialog';
 import { CloneVersionDialog } from './clone-version-dialog';
+import { RemoveQuestionDialog } from './remove-question-dialog';
 
 describe('CloneVersionDialog', () => {
   it('offers the next version and explains why the current one is locked', async () => {
@@ -73,5 +74,35 @@ describe('ArchiveDialog', () => {
     expect(button).toBeEnabled();
     await user.click(button);
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RemoveQuestionDialog', () => {
+  it('shows the question being removed and only removes on confirm', async () => {
+    const onConfirm = vi.fn();
+    const onOpenChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <RemoveQuestionDialog
+        target={{ id: 'q1', position: 3, prompt: 'Which shape completes the matrix?' }}
+        onOpenChange={onOpenChange}
+        onConfirm={onConfirm}
+        removing={false}
+      />,
+    );
+    expect(screen.getByText('Remove question 3?')).toBeInTheDocument();
+    expect(screen.getByText('Which shape completes the matrix?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /cancel/i }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /remove question/i }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders nothing without a target', () => {
+    const { container } = render(
+      <RemoveQuestionDialog target={null} onOpenChange={() => undefined} onConfirm={() => undefined} removing={false} />,
+    );
+    expect(container).toBeEmptyDOMElement();
   });
 });

@@ -44,15 +44,15 @@ export function LikertBuilder({
     <fieldset className="space-y-4" disabled={disabled}>
       <legend className="sr-only">Likert scale configuration</legend>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Scale options</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Scale options</p>
         <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             aria-pressed={options.length === 5}
             onClick={() => dispatch({ kind: 'likert-preset', points: 5 })}
             disabled={disabled}
-            className={`inline-flex h-8 items-center rounded-md px-2 text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-              options.length === 5 ? 'bg-cyan-500/20 text-cyan-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+            className={`inline-flex h-8 items-center rounded-md px-2 text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              options.length === 5 ? 'bg-primary/10 text-primary-text' : 'text-muted hover:bg-surface hover:text-foreground'
             }`}
           >
             5-point
@@ -62,8 +62,8 @@ export function LikertBuilder({
             aria-pressed={options.length === 7}
             onClick={() => dispatch({ kind: 'likert-preset', points: 7 })}
             disabled={disabled}
-            className={`inline-flex h-8 items-center rounded-md px-2 text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-              options.length === 7 ? 'bg-cyan-500/20 text-cyan-200' : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+            className={`inline-flex h-8 items-center rounded-md px-2 text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+              options.length === 7 ? 'bg-primary/10 text-primary-text' : 'text-muted hover:bg-surface hover:text-foreground'
             }`}
           >
             7-point
@@ -72,7 +72,7 @@ export function LikertBuilder({
             type="button"
             onClick={() => dispatch({ kind: 'likert-reset-labels' })}
             disabled={disabled || isFiveDefault}
-            className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs text-muted transition-colors hover:bg-surface hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden />
             Reset to IPIP defaults
@@ -110,7 +110,7 @@ export function LikertBuilder({
               />
               <span
                 className={`w-16 shrink-0 text-right font-mono text-[10px] ${
-                  question.reverse_scored ? 'text-violet-300' : 'text-slate-500'
+                  question.reverse_scored ? 'text-primary-text' : 'text-muted'
                 }`}
               >
                 scores {scored}
@@ -119,7 +119,7 @@ export function LikertBuilder({
                 type="button"
                 onClick={() => dispatch({ kind: 'likert-remove-option', index })}
                 disabled={disabled || options.length <= LIKERT_MIN_POINTS}
-                className="rounded p-1 text-slate-500 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-30"
+                className="rounded p-1 text-muted hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-danger disabled:opacity-30"
                 aria-label={`Remove option ${index + 1}`}
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -132,11 +132,11 @@ export function LikertBuilder({
         type="button"
         onClick={() => dispatch({ kind: 'likert-add-option' })}
         disabled={disabled || options.length >= LIKERT_MAX_POINTS}
-        className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-300 hover:text-cyan-200 focus:outline-none focus-visible:underline disabled:opacity-40"
+        className="inline-flex items-center gap-1 text-xs font-semibold text-primary-text hover:underline focus:outline-none focus-visible:underline disabled:opacity-40"
       >
         <Plus className="h-3.5 w-3.5" aria-hidden /> Add option
       </button>
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-muted">
         Scoring uses each option&apos;s value. Reverse recodes as ({scaleMin} + {scaleMax}) − value. scale_points ={' '}
         {options.length}.
       </p>

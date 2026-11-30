@@ -7,6 +7,7 @@ import { MarkdownText } from '../assessment-builder/components/markdown-preview'
 import type { AnswerValue, ResponseSavePayload, ResponseSubmitPayload } from '../assessment-builder/types/telemetry';
 import { GpuSpinner } from '../../components/ui/gpu-spinner';
 import { resolveAssessmentMediaUrl } from '../../lib/resolve-assessment-media-url';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 import { RunnerQuestionInput } from './runner-question-input';
 import {
   buildResponses,
@@ -93,7 +94,7 @@ interface AssessmentRunnerProps {
 }
 
 function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
+  return friendlyErrorMessage(err, fallback);
 }
 
 export function AssessmentRunner({

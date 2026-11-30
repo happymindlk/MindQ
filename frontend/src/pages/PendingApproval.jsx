@@ -7,6 +7,7 @@ import { useAuth } from '../context/useAuth';
 import { isOpsRole } from '../lib/auth-role';
 import { supabase } from '../lib/supabaseClient';
 import { API_ORIGIN as API_BASE } from '../lib/api-origin';
+import { friendlyErrorMessage } from '../lib/friendly-error';
 
 function requestKey(userId) {
   return `beta-access-requested:${userId}`;
@@ -104,7 +105,7 @@ export default function PendingApproval() {
       }
     } catch (err) {
       setSent(false);
-      setError(err.message || 'Failed to send access request');
+      setError(friendlyErrorMessage(err, 'Failed to send access request'));
     } finally {
       setIsSending(false);
     }
@@ -122,7 +123,7 @@ export default function PendingApproval() {
       }
       setStatusNote('Still pending — your admin has not provisioned a corporate workspace yet.');
     } catch (err) {
-      setError(err.message || 'Could not refresh approval status');
+      setError(friendlyErrorMessage(err, 'Could not refresh approval status'));
     } finally {
       setIsChecking(false);
     }

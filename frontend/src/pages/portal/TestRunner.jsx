@@ -25,6 +25,7 @@ import {
   CANDIDATE_DASHBOARD_KEY,
   normalizeModuleStatus,
 } from '../../features/candidate-dashboard/module-status';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 const LOCKED_DETAIL = 'Assessment already completed. Modifications are locked.';
 const SUBMIT_UNCONFIRMED_DETAIL =
@@ -195,7 +196,7 @@ export default function TestRunner() {
           navigate(CANDIDATE_LOGIN_PATH, { replace: true, state: { sessionExpired: true } });
           return;
         }
-        const detail = err.message || '';
+        const detail = friendlyErrorMessage(err, '');
         if (isAssessmentLocked(err)) {
           setLockDetail(detail || LOCKED_DETAIL);
         } else if (!peekQuery(cacheKey)) {
@@ -329,10 +330,10 @@ export default function TestRunner() {
         return;
       }
       if (isAssessmentLocked(err)) {
-        setLockDetail(err.message || LOCKED_DETAIL);
+        setLockDetail(friendlyErrorMessage(err, LOCKED_DETAIL));
         return;
       }
-      setStartError(err.message || 'Could not start this assessment. Please try again.');
+      setStartError(friendlyErrorMessage(err, 'Could not start this assessment. Please try again.'));
     } finally {
       setStarting(false);
     }

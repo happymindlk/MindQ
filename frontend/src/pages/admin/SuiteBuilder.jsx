@@ -360,6 +360,8 @@ export default function SuiteBuilder() {
   const [libraryPickId, setLibraryPickId] = useState('');
   const [syncTargetId, setSyncTargetId] = useState('');
   const [syncModal, setSyncModal] = useState(null);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const [removeCustomIndex, setRemoveCustomIndex] = useState(null);
   const [jdPdfBusy, setJdPdfBusy] = useState(false);
   const [jdPdfError, setJdPdfError] = useState(null);
   const [jdPdfDragOver, setJdPdfDragOver] = useState(false);
@@ -1054,7 +1056,7 @@ export default function SuiteBuilder() {
     try {
       await persist();
     } catch (err) {
-      setPublishError(err.message || 'Update failed');
+      setPublishError(friendlyErrorMessage(err, 'Update failed'));
     } finally {
       setIsUpdating(false);
     }
@@ -1062,10 +1064,16 @@ export default function SuiteBuilder() {
 
   const onDiscardDraft = () => {
     if (locked) return;
-    const ok = window.confirm(
-      'Discard this unsaved suite draft? Title, modules, and schedule changes will be cleared from this browser.',
-    );
-    if (!ok) return;
+    setDiscardOpen(true);
+  };
+
+  const removeCustomQuestion = (index) => {
+    setCustomQuestions((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const confirmDiscardDraft = () => {
+    setDiscardOpen(false);
+    if (locked) return;
     draftSave.current.cancelAll();
     skipSave.current = true;
     skipCacheWrite.current = true;
@@ -1488,9 +1496,14 @@ export default function SuiteBuilder() {
                       <button
                         type="button"
                         disabled={readOnly}
-                        onClick={() =>
-                          setCustomQuestions((prev) => prev.filter((_, i) => i !== index))
-                        }
+                        onClick={() => {
+                          // Blank rows go immediately; anything with content needs a confirm.
+                          if (!String(q.prompt || '').trim()) {
+                            removeCustomQuestion(index);
+                            return;
+                          }
+                          setRemoveCustomIndex(index);
+                        }}
                         className="p-1.5 rounded text-slate-500 dark:text-slate-400 hover:text-danger disabled:opacity-40"
                         aria-label="Remove question"
                       >
@@ -1601,6 +1614,66 @@ export default function SuiteBuilder() {
             Importing this PDF will replace the Role Assessment Brief text you already have.
           </p>
         </div>
+      </Modal>
+
+      <Modal
+        isOpen={discardOpen}
+        onClose={() => setDiscardOpen(false)}
+        title="Discard draft?"
+        actions={
+          <>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setDiscardOpen(false)}>
+              Keep editing
+            </Button>
+            <Button type="button" variant="danger" size="sm" onClick={confirmDiscardDraft}>
+              Discard draft
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-neutral-600 dark:text-neutral-300">
+          Title, modules, custom questions, and schedule changes will be cleared from this browser. This
+          cannot be undone.
+        </p>
+      </Modal>
+
+      <Modal
+        isOpen={removeCustomIndex !== null}
+        onClose={() => setRemoveCustomIndex(null)}
+        title="Remove custom question?"
+        actions={
+          <>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setRemoveCustomIndex(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              onClick={() => {
+                if (removeCustomIndex !== null) removeCustomQuestion(removeCustomIndex);
+                setRemoveCustomIndex(null);
+              }}
+            >
+              Remove question
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-neutral-600 dark:text-neutral-300">
+          Question {removeCustomIndex !== null ? String(removeCustomIndex + 1).padStart(2, '0') : ''}
+          {removeCustomIndex !== null && customQuestions[removeCustomIndex]?.prompt ? (
+            <>
+              {' '}
+              (<span className="font-semibold text-foreground">
+                {String(customQuestions[removeCustomIndex].prompt).slice(0, 80)}
+                {String(customQuestions[removeCustomIndex].prompt).length > 80 ? '…' : ''}
+              </span>)
+            </>
+          ) : null}{' '}
+          will be removed from this suite draft. Copies already saved to the Standard Library are not
+          affected.
+        </p>
       </Modal>
 
       <Modal

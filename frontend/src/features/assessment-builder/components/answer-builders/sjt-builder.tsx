@@ -5,16 +5,16 @@ import type { SjtQuestion, SjtWeight } from '../../types/question';
 const WEIGHTS: SjtWeight[] = [3, 2, 1, 0];
 
 const WEIGHT_TONE: Record<SjtWeight, string> = {
-  3: 'border-cyan-500/50 text-cyan-700 dark:text-cyan-200 shadow-[0_0_12px_rgba(6,182,212,0.25)]',
+  3: 'border-cyan-500/50 text-cyan-700 dark:text-cyan-200',
   2: 'border-violet-500/40 text-violet-700 dark:text-violet-200',
-  1: 'border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-300',
+  1: 'border-border text-muted',
   0: 'border-rose-500/40 text-rose-700 dark:text-rose-200',
 };
 
 const fieldBase =
-  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 transition-colors focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900';
-const optionInputClass = `${fieldBase} text-sm text-slate-900 dark:text-slate-100`;
-const weightSelectClass = `${fieldBase} h-10 tabular-nums text-xs text-slate-800 dark:text-slate-200`;
+  'w-full rounded-lg border border-border bg-surface px-3 py-2 transition-colors focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-60';
+const optionInputClass = `${fieldBase} text-sm text-foreground`;
+const weightSelectClass = `${fieldBase} h-10 tabular-nums text-xs text-foreground`;
 
 export function SjtBuilder({
   question,
@@ -27,7 +27,7 @@ export function SjtBuilder({
 }) {
   return (
     <fieldset className="space-y-2" disabled={disabled}>
-      <legend className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      <legend className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
         Options &amp; effectiveness weights
       </legend>
       {question.options.map((option, index) => {
@@ -35,7 +35,7 @@ export function SjtBuilder({
         const weightId = `sjt-weight-${index}`;
         return (
           <div key={key} className="grid grid-cols-[2rem_1fr_9rem] items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface text-xs font-semibold text-foreground">
               {key}
             </span>
             <input
@@ -63,7 +63,7 @@ export function SjtBuilder({
           </div>
         );
       })}
-      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+      <p className="text-[11px] text-muted">
         Score = chosen weight ÷ best available weight. Multiple options may share a weight.
       </p>
     </fieldset>

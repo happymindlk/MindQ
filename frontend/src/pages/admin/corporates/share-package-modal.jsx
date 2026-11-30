@@ -7,6 +7,7 @@ import { useToast } from '../../../components/ui/useToast';
 import { adminApi } from '../../../lib/adminApi';
 import { formatDeadlineTimestamp } from '../../../lib/format-deadline';
 import { formatPackageLabel } from '../../../lib/format-package-label';
+import { friendlyErrorMessage } from '../../../lib/friendly-error';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@.]+$/;
 const COPIED_RESET_MS = 1800;
@@ -196,7 +197,7 @@ export default function SharePackageModal({ isOpen, pkg, corporate, onClose }) {
       toast({ variant: 'success', title: 'Invite sent', description: `Invite sent to ${result.sent_to}` });
       onClose();
     } catch (err) {
-      const message = err.message || 'Failed to send invite email';
+      const message = friendlyErrorMessage(err, 'Failed to send invite email');
       setSubmitError(message);
       toast({ variant: 'error', title: 'Send failed', description: message });
     } finally {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { libraryApi } from '../api/library-api';
 import type { AssessmentModuleDetail, ModuleSettings } from '../types/module';
 import type { QuestionPayload, TemplateQuestion } from '../types/question';
+import { friendlyErrorMessage } from '../../../lib/friendly-error';
 
 export type PendingAction = 'settings' | 'publish' | 'clone' | 'question' | null;
 
@@ -49,7 +50,7 @@ export function useModuleDetail(moduleId: string | null): ModuleDetailState {
       if (currentIdRef.current === moduleId) setModule(detail);
     } catch (err) {
       if (currentIdRef.current === moduleId) {
-        setError(err instanceof Error ? err.message : 'Could not load this module.');
+        setError(friendlyErrorMessage(err, 'Could not load this module.'));
       }
     } finally {
       if (currentIdRef.current === moduleId) setLoading(false);

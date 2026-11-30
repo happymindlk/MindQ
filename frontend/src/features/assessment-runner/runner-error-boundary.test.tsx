@@ -8,6 +8,7 @@ import {
   RUNNER_CRASH_TITLE,
   RunnerErrorBoundary,
 } from './runner-error-boundary';
+import { withoutTrailingPunctuation } from './runner-logic';
 
 function Bomb({ explode }: { explode: boolean }) {
   if (explode) throw new Error('boom');
@@ -80,5 +81,29 @@ describe('RunnerErrorBoundary', () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('runner ok')).toBeInTheDocument();
+  });
+
+  it('never renders a double period when the error already ends in punctuation', async () => {
+    const onSubmitSaved = vi.fn(async () => {
+      throw new Error('Network connection lost. Check your connection and try again.');
+    });
+    render(
+      <RunnerErrorBoundary onSubmitSaved={onSubmitSaved} onRetry={vi.fn()} onSubmitted={vi.fn()}>
+        <Bomb explode />
+      </RunnerErrorBoundary>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Submit saved answers' }));
+    const message = await screen.findByText(/Your answers are still saved on this device\./);
+    expect(message.textContent).toBe(
+      'Network connection lost. Check your connection and try again. Your answers are still saved on this device.',
+    );
+    expect(message.textContent).not.toContain('..');
+  });
+
+  it('strips trailing sentence punctuation', () => {
+    expect(withoutTrailingPunctuation('Saved. ')).toBe('Saved');
+    expect(withoutTrailingPunctuation('Really?!')).toBe('Really');
+    expect(withoutTrailingPunctuation('Hold on…')).toBe('Hold on');
+    expect(withoutTrailingPunctuation('No punctuation')).toBe('No punctuation');
   });
 });

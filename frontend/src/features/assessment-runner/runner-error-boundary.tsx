@@ -2,6 +2,10 @@ import React from 'react';
 import type { ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import Button from '../../components/ui/Button';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
+import { withoutTrailingPunctuation } from './runner-logic';
+
+const SAVED_LOCALLY_NOTE = 'Your answers are still saved on this device.';
 
 export const RUNNER_CRASH_TITLE = 'The assessment hit a problem';
 export const RUNNER_CRASH_BODY =
@@ -78,10 +82,9 @@ export class RunnerErrorBoundary extends React.Component<
     } catch (err) {
       this.setState({
         submitting: false,
-        submitError:
-          err instanceof Error && err.message
-            ? `${err.message}. Your answers are still saved on this device.`
-            : 'Submit failed. Your answers are still saved on this device.',
+        submitError: `${withoutTrailingPunctuation(
+          friendlyErrorMessage(err, 'Submit failed'),
+        )}. ${SAVED_LOCALLY_NOTE}`,
       });
     }
   };

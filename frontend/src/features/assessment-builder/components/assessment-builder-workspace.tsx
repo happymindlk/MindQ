@@ -11,6 +11,7 @@ import { ModuleEditorDrawer } from './module-editor-drawer';
 import { ModuleLibraryHub } from './module-library-hub';
 import type { HubFilter } from './module-library-hub';
 import { NeonButton } from './primitives';
+import { friendlyErrorMessage } from '../../../lib/friendly-error';
 
 const ASSESSMENT_ID_PARAM = 'assessmentId';
 
@@ -77,7 +78,7 @@ export function AssessmentBuilderWorkspace({
         });
         setOpenId(created.id);
       } catch (err) {
-        toast({ title: err instanceof Error ? err.message : 'Could not create this module.', variant: 'error' });
+        toast({ title: friendlyErrorMessage(err, 'Could not create this module.'), variant: 'error' });
       } finally {
         setCreating(false);
       }
@@ -98,7 +99,7 @@ export function AssessmentBuilderWorkspace({
       if (openId === archiveTarget.id) setOpenId(null);
       setArchiveId(null);
     } catch (err) {
-      toast({ title: err instanceof Error ? err.message : 'Could not delete this assessment.', variant: 'error' });
+      toast({ title: friendlyErrorMessage(err, 'Could not delete this assessment.'), variant: 'error' });
     } finally {
       setArchiving(false);
     }

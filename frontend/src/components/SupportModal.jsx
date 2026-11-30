@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Modal from './ui/Modal';
 import Button from './ui/Button';
 import { API_ORIGIN } from '../lib/api-origin';
+import { friendlyErrorMessage } from '../lib/friendly-error';
 import {
   getDeviceContext,
   readAccessCode,
@@ -165,14 +166,18 @@ export default function SupportModal() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.detail || 'Failed to submit support ticket');
+        const failure = new Error(
+          typeof body.detail === 'string' && body.detail ? body.detail : 'Failed to submit support ticket',
+        );
+        failure.status = res.status;
+        throw failure;
       }
       setSent(true);
       setDetails('');
       setContactNumber('');
       setTouched({ email: false, contactNumber: false, details: false });
     } catch (err) {
-      setError(err instanceof TypeError ? NETWORK_ERROR_MESSAGE : err.message || 'Failed to submit');
+      setError(err instanceof TypeError ? NETWORK_ERROR_MESSAGE : friendlyErrorMessage(err, 'Failed to submit'));
     } finally {
       setIsSubmitting(false);
     }

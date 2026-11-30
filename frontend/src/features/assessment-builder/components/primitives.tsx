@@ -49,7 +49,7 @@ type ButtonVariant = 'primary' | 'violet' | 'ghost' | 'danger' | 'outline';
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-[#7048E2] text-white shadow-sm hover:bg-[#5e3cc4] active:bg-[#4f32a6] focus-visible:ring-[#7048E2] disabled:bg-[#7048E2]/60 disabled:text-white/80 disabled:opacity-100',
+    'bg-primary text-primary-fg shadow-sm hover:bg-primary-hover active:bg-primary-active focus-visible:ring-primary disabled:bg-primary/60 disabled:text-primary-fg/80 disabled:opacity-100',
   violet:
     'bg-[var(--color-accent-purple)] text-white hover:bg-[#9a4fa6] focus-visible:ring-[var(--color-accent-purple)] disabled:opacity-60',
   ghost:
@@ -120,7 +120,7 @@ export function Switch({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-50 ${
-          checked ? 'border-[#7048E2] bg-[#7048E2]' : 'border-border bg-surface-raised'
+          checked ? 'border-primary bg-primary' : 'border-border bg-surface-raised'
         }`}
       >
         <span

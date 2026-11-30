@@ -9,6 +9,7 @@ import { adminApi } from '../../lib/adminApi';
 import { cacheBustUrl } from '../../lib/cache-bust-url';
 import { invalidateQuery, setQuery } from '../../lib/query-cache';
 import { CORPORATES_QUERY_KEY } from './corporates/use-corporates';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 
 /** Home company branding row (`adminApi.getCorporate`, ops FastAPI endpoint). */
 const HR_CORPORATE_QUERY_KEY = 'admin:hr-corporate';
@@ -318,7 +319,7 @@ export default function Corporates() {
       });
       invalidateQuery(CORPORATES_QUERY_KEY);
     } catch (err) {
-      setError(err.message || 'Logo upload failed');
+      setError(friendlyErrorMessage(err, 'Logo upload failed'));
     } finally {
       setIsUploading(false);
       e.target.value = '';
@@ -347,7 +348,7 @@ export default function Corporates() {
       invalidateQuery(CORPORATES_QUERY_KEY);
       setSaved(true);
     } catch (err) {
-      setError(err.message);
+      setError(friendlyErrorMessage(err, 'Could not save company details.'));
     } finally {
       setIsSaving(false);
     }

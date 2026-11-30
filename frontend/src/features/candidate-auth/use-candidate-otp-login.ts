@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { persistLoginDraft } from '../../lib/device';
+import { friendlyErrorMessage } from '../../lib/friendly-error';
 import {
   normalizeEmail,
   persistCandidateSession,
@@ -19,9 +20,8 @@ export const RESEND_COOLDOWN_SECONDS = 60;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function message(err: unknown, fallback: string): string {
-  // Preserve FastAPI string details (including HTTP 409 single-device lock) verbatim.
-  if (err instanceof Error && err.message) return err.message;
-  return fallback;
+  // Clean 4xx details (including the HTTP 409 single-device lock) pass through verbatim.
+  return friendlyErrorMessage(err, fallback);
 }
 
 export function isIdentityComplete(identity: CandidateIdentity): boolean {

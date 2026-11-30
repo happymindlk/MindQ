@@ -1,8 +1,9 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import type { DragEvent, KeyboardEvent } from 'react';
-import { AlertTriangle, ImagePlus, Loader2, RefreshCw, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ImagePlus, Loader2, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
 import { ALLOWED_MEDIA_TYPES, MAX_MEDIA_BYTES } from '../api/media-upload';
 import type { StorageClient } from '../api/media-upload';
+import { friendlyErrorMessage } from '../../../lib/friendly-error';
 import { useMediaUpload } from '../hooks/use-media-upload';
 
 interface MediaDropZoneProps {
@@ -20,11 +21,14 @@ export function MediaDropZone({ moduleId, value, onChange, disabled = false, sto
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const lastFileRef = useRef<File | null>(null);
+  // Last removed URL, kept so an accidental remove can be undone until a new file replaces it.
+  const [removedUrl, setRemovedUrl] = useState<string | null>(null);
   const hintId = useId();
 
   const handleFile = useCallback(
     async (file: File | undefined) => {
       if (!file || disabled) return;
+      setRemovedUrl(null);
       lastFileRef.current = file;
       const result = await upload(file);
       if (result) onChange(result.publicUrl);
@@ -53,15 +57,15 @@ export function MediaDropZone({ moduleId, value, onChange, disabled = false, sto
 
   return (
     <div className="space-y-2">
-      <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-        Media asset <span className="font-normal normal-case tracking-normal text-slate-500">(optional)</span>
+      <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted">
+        Media asset <span className="font-normal normal-case tracking-normal text-muted">(optional)</span>
       </span>
 
       {value ? (
-        <figure className="relative overflow-hidden rounded-xl border border-cyan-500/40 bg-slate-950 shadow-[0_0_12px_rgba(6,182,212,0.2)]">
+        <figure className="relative overflow-hidden rounded-xl border border-border bg-surface-raised">
           <img src={value} alt="Question media preview" className="max-h-64 w-full object-contain" loading="lazy" />
-          <figcaption className="flex items-center justify-between gap-2 border-t border-slate-800 px-3 py-2">
-            <span className="truncate font-mono text-[11px] text-slate-400" title={value}>
+          <figcaption className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
+            <span className="truncate font-mono text-[11px] text-muted" title={value}>
               {value.split('/').pop()}
             </span>
             {!disabled && (
@@ -69,18 +73,19 @@ export function MediaDropZone({ moduleId, value, onChange, disabled = false, sto
                 <button
                   type="button"
                   onClick={openPicker}
-                  className="rounded px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  className="rounded px-2 py-1 text-[11px] font-semibold text-primary-text hover:bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   Replace
                 </button>
                 <button
                   type="button"
                   onClick={() => {
+                    setRemovedUrl(value);
                     onChange(null);
                     reset();
                   }}
                   aria-label="Remove media"
-                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                  className="rounded p-1 text-muted hover:bg-surface hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-danger"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -89,6 +94,27 @@ export function MediaDropZone({ moduleId, value, onChange, disabled = false, sto
           </figcaption>
         </figure>
       ) : (
+        <>
+        {removedUrl && !disabled && !uploading && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-raised px-3 py-2 text-xs text-muted"
+          >
+            <span className="min-w-0 truncate" title={removedUrl}>
+              Media removed: <span className="font-mono">{removedUrl.split('/').pop()}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onChange(removedUrl);
+                setRemovedUrl(null);
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 font-semibold text-primary-text hover:bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Undo2 className="h-3 w-3" aria-hidden /> Undo
+            </button>
+          </div>
+        )}
         <div
           role="button"
           tabIndex={disabled ? -1 : 0}
@@ -102,16 +128,16 @@ export function MediaDropZone({ moduleId, value, onChange, disabled = false, sto
           }}
           onDragLeave={() => setDragOver(false)}
           onDrop={onDrop}
-          className={`flex min-h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+          className={`flex min-h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
             dragOver
-              ? 'border-cyan-400 bg-cyan-500/10 shadow-[0_0_16px_rgba(6,182,212,0.3)]'
-              : 'border-slate-700 bg-slate-950/60 hover:border-cyan-500/50'
+              ? 'border-primary bg-primary/10'
+              : 'border-border bg-surface-raised hover:border-primary/50'
           } ${disabled ? 'cursor-not-allowed opacity-50' : ''}`}
         >
           {uploading ? (
             <>
-              <Loader2 className="h-6 w-6 animate-spin text-cyan-300" aria-hidden />
-              <p className="text-sm text-slate-200" aria-live="polite">
+              <Loader2 className="h-6 w-6 animate-spin text-primary-text" aria-hidden />
+              <p className="text-sm text-foreground" aria-live="polite">
                 Uploading {phase.fileName}…
               </p>
               <button
@@ -120,23 +146,24 @@ export function MediaDropZone({ moduleId, value, onChange, disabled = false, sto
                   e.stopPropagation();
                   cancel();
                 }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-rose-300"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-muted hover:text-danger"
               >
                 <X className="h-3 w-3" aria-hidden /> Cancel
               </button>
             </>
           ) : (
             <>
-              <ImagePlus className="h-6 w-6 text-slate-400" aria-hidden />
-              <p className="text-sm text-slate-200">
-                Drop a matrix, chart, or diagram here, or <span className="font-semibold text-cyan-300">browse</span>
+              <ImagePlus className="h-6 w-6 text-muted" aria-hidden />
+              <p className="text-sm text-foreground">
+                Drop a matrix, chart, or diagram here, or <span className="font-semibold text-primary-text">browse</span>
               </p>
-              <p id={hintId} className="text-[11px] text-slate-500">
+              <p id={hintId} className="text-[11px] text-muted">
                 PNG, JPEG, or WebP · max {Math.round(MAX_MEDIA_BYTES / (1024 * 1024))} MB · stored in assessment-media
               </p>
             </>
           )}
         </div>
+        </>
       )}
 
       {phase.status === 'error' && (
@@ -146,7 +173,7 @@ export function MediaDropZone({ moduleId, value, onChange, disabled = false, sto
         >
           <span className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-            {phase.error.message}
+            {friendlyErrorMessage(phase.error, 'Upload failed. Try again.')}
           </span>
           {lastFileRef.current && (phase.error.code === 'network' || phase.error.code === 'unknown' || phase.error.code === 'aborted') && (
             <button

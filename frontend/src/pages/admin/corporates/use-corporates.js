@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { adminApi } from '../../../lib/adminApi';
 import { useCachedQuery } from '../../../hooks/use-cached-query';
+import { friendlyErrorMessage } from '../../../lib/friendly-error';
 
 export const CORPORATES_QUERY_KEY = 'admin:corporates';
 
@@ -94,7 +95,7 @@ export function useCorporates() {
         try {
           corporate.logo_url = await adminApi.uploadCompanyLogo(saved.id, logoFile);
         } catch (err) {
-          logoError = err.message || 'Logo upload failed';
+          logoError = friendlyErrorMessage(err, 'Logo upload failed');
         }
       }
 

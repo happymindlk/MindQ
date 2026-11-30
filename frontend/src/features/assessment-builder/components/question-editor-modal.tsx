@@ -146,10 +146,10 @@ export function QuestionEditorModal({
 
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <label htmlFor={ids.prompt} className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Prompt <span className="font-normal normal-case tracking-normal text-slate-500">(Markdown)</span>
+            <label htmlFor={ids.prompt} className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Prompt <span className="font-normal normal-case tracking-normal text-muted">(Markdown)</span>
             </label>
-            <div role="tablist" aria-label="Prompt mode" className="inline-flex rounded-md border border-slate-800 p-0.5">
+            <div role="tablist" aria-label="Prompt mode" className="inline-flex rounded-md border border-border p-0.5">
               {(['write', 'preview'] as const).map((tab) => (
                 <button
                   key={tab}
@@ -157,8 +157,8 @@ export function QuestionEditorModal({
                   role="tab"
                   aria-selected={promptTab === tab}
                   onClick={() => setPromptTab(tab)}
-                  className={`rounded px-2 py-0.5 text-[11px] font-semibold capitalize focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-                    promptTab === tab ? 'bg-slate-800 text-cyan-200' : 'text-slate-500 hover:text-slate-200'
+                  className={`rounded px-2 py-0.5 text-[11px] font-semibold capitalize focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    promptTab === tab ? 'bg-primary/10 text-primary-text' : 'text-muted hover:text-foreground'
                   }`}
                 >
                   {tab}
@@ -176,11 +176,11 @@ export function QuestionEditorModal({
               onChange={(e) => dispatch({ kind: 'set-prompt', value: e.target.value })}
             />
           ) : (
-            <div className="min-h-32 rounded-lg border border-slate-800 bg-slate-950/80 px-3 py-2 text-sm text-slate-100">
+            <div className="min-h-32 rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm text-foreground">
               {question.prompt.trim() ? (
                 <MarkdownText source={question.prompt} />
               ) : (
-                <p className="text-slate-500">Nothing to preview yet.</p>
+                <p className="text-muted">Nothing to preview yet.</p>
               )}
             </div>
           )}
@@ -193,7 +193,7 @@ export function QuestionEditorModal({
           storage={storage}
         />
 
-        <section aria-label="Question disclaimer" className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 transition-colors dark:border-slate-800 dark:bg-slate-800/60">
+        <section aria-label="Question disclaimer" className="space-y-3 rounded-xl border border-border bg-surface-raised p-4 transition-colors">
           <Switch
             id={ids.disclaimer}
             checked={question.show_disclaimer}
@@ -216,8 +216,8 @@ export function QuestionEditorModal({
           )}
         </section>
 
-        <section aria-label="Answer builder" className="rounded-xl border border-slate-200 bg-slate-50 p-4 transition-colors dark:border-slate-800 dark:bg-slate-800/60">
-          <h3 className="mb-3 font-display text-sm font-bold text-slate-900 dark:text-slate-100">{QUESTION_TYPE_LABELS[question.type]}</h3>
+        <section aria-label="Answer builder" className="rounded-xl border border-border bg-surface-raised p-4 transition-colors">
+          <h3 className="mb-3 font-display text-sm font-bold text-foreground">{QUESTION_TYPE_LABELS[question.type]}</h3>
           {question.type === 'sjt' && <SjtBuilder question={question} dispatch={dispatch} disabled={saving} />}
           {question.type === 'mcq' && <McqBuilder question={question} dispatch={dispatch} disabled={saving} />}
           {question.type === 'likert' && <LikertBuilder question={question} dispatch={dispatch} disabled={saving} />}

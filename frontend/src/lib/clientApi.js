@@ -28,6 +28,20 @@ async function readError(res, fallback) {
 }
 
 /**
+ * Build an Error from a failed response, keeping `status` so display code
+ * can hide 5xx bodies via `friendlyErrorMessage`.
+ *
+ * @param {Response} res
+ * @param {string} fallback
+ * @returns {Promise<Error & { status: number }>}
+ */
+async function responseError(res, fallback) {
+  const err = new Error(await readError(res, fallback));
+  err.status = res.status;
+  return err;
+}
+
+/**
  * Map ApiError 401 onto ClientAuthError (clear session + notify route guard).
  *
  * @param {unknown} err
@@ -111,8 +125,7 @@ export const clientApi = {
       body: JSON.stringify({ email }),
     });
     if (!res.ok) {
-      const err = new Error(await readError(res, 'Could not send code'));
-      err.status = res.status;
+      const err = await responseError(res, 'Could not send code');
       const retryAfter = Number.parseInt(res.headers?.get?.('Retry-After') || '', 10);
       err.retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 0;
       throw err;
@@ -140,7 +153,7 @@ export const clientApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, otp_code: token, temp_token: tempToken }),
     });
-    if (!res.ok) throw new Error(await readError(res, 'Could not start client session'));
+    if (!res.ok) throw await responseError(res, 'Could not start client session');
     return writeClientSession(await res.json());
   },
 
@@ -222,7 +235,7 @@ export const clientApi = {
     const res = await fetch(
       `${API_BASE}/api/v1/packages/review/${encodeURIComponent(packageToken)}`,
     );
-    if (!res.ok) throw new Error(await readError(res, 'Review link is invalid or expired'));
+    if (!res.ok) throw await responseError(res, 'Review link is invalid or expired');
     return res.json();
   },
 
@@ -231,7 +244,7 @@ export const clientApi = {
       `${API_BASE}/api/v1/client/review/${encodeURIComponent(packageToken)}/approve`,
       { method: 'POST' },
     );
-    if (!res.ok) throw new Error(await readError(res, 'Approval failed'));
+    if (!res.ok) throw await responseError(res, 'Approval failed');
     return res.json();
   },
 };

@@ -5,6 +5,7 @@ import {
   peekQuery,
   setQuery,
 } from '../lib/query-cache';
+import { friendlyErrorMessage } from '../lib/friendly-error';
 
 /**
  * Subscribe to a cached async resource. Remounts paint instantly from cache.
@@ -54,7 +55,7 @@ export function useCachedQuery(key, fetcher, { staleTime = DEFAULT_STALE_TIME_MS
       } catch (err) {
         if (!mountedRef.current) return;
         if (!hadCache) {
-          setError(err instanceof Error && err.message ? err.message : 'Failed to load');
+          setError(friendlyErrorMessage(err, 'Failed to load'));
         }
       } finally {
         if (!mountedRef.current) return;
