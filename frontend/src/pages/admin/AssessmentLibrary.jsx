@@ -7,6 +7,7 @@ import PageHeader from '../../components/ui/PageHeader';
 import Modal from '../../components/ui/Modal';
 import { AssessmentBuilderWorkspace } from '../../features/assessment-builder/components/assessment-builder-workspace';
 import { useModuleLibrary } from '../../features/assessment-builder/hooks/use-module-library';
+import { useQueryParam } from '../../hooks/use-query-param';
 import {
   builderDraftHasContent,
   readBuilderDraft,
@@ -36,8 +37,9 @@ const CATEGORY_OPTIONS = [
 export default function AssessmentLibrary() {
   const navigate = useNavigate();
   const library = useModuleLibrary();
-  const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState('all');
+  const [search, setSearch] = useQueryParam('q');
+  const [tabParam, setActiveTab] = useQueryParam('tab', 'all');
+  const activeTab = TABS.some((t) => t.id === tabParam) ? tabParam : 'all';
   const [typePickerOpen, setTypePickerOpen] = useState(false);
   const [createDraft, setCreateDraft] = useState(null);
 
