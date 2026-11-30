@@ -2,20 +2,50 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ThemeContext } from './theme-context';
 
 const THEME_STORAGE_KEY = 'theme';
+const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 /**
- * Reads the persisted theme preference.
+ * Normalises a raw stored value into a manual theme override.
  *
- * @returns {'light' | 'dark'} Stored theme, or `dark` when unset or storage is unavailable.
+ * @param {unknown} value
+ * @returns {'light' | 'dark' | null} The override, or `null` when the value is not a valid theme.
  */
-function readStoredTheme() {
+function toOverride(value) {
+  return value === 'light' || value === 'dark' ? value : null;
+}
+
+/**
+ * Reads the persisted manual theme override.
+ *
+ * @returns {'light' | 'dark' | null} Stored override, or `null` when unset or storage is unavailable.
+ */
+function readStoredOverride() {
   try {
-    const stored = localStorage.getItem(THEME_STORAGE_KEY);
-    if (stored === 'light' || stored === 'dark') return stored;
+    return toOverride(localStorage.getItem(THEME_STORAGE_KEY));
   } catch {
-    return 'dark';
+    return null;
   }
-  return 'dark';
+}
+
+/**
+ * Returns the OS color-scheme media query list, when the browser supports it.
+ *
+ * @returns {MediaQueryList | null}
+ */
+function getDarkQuery() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return null;
+  return window.matchMedia(DARK_QUERY);
+}
+
+/**
+ * Reads the OS color scheme.
+ *
+ * @returns {'light' | 'dark'} `dark` when the OS prefers dark or the preference cannot be read.
+ */
+function readSystemTheme() {
+  const query = getDarkQuery();
+  if (!query) return 'dark';
+  return query.matches ? 'dark' : 'light';
 }
 
 function applyThemeClass(theme) {
@@ -25,44 +55,81 @@ function applyThemeClass(theme) {
 }
 
 /**
- * Persists light/dark preference and toggles the `dark` class on `<html>`.
- * localStorage is the single source of truth (the DOM class is derived from it),
- * and changes made in other tabs are mirrored through the `storage` event.
+ * Resolves the active light/dark theme and toggles the `dark` class on `<html>`.
+ *
+ * The OS color scheme is the default and is followed live. A manual toggle stores
+ * an override in localStorage, which then wins until it is cleared; overrides made
+ * in other tabs are mirrored through the `storage` event.
  */
 export function ThemeProvider({ children }) {
-  const [theme, setThemeState] = useState(readStoredTheme);
+  const [override, setOverride] = useState(readStoredOverride);
+  const [systemTheme, setSystemTheme] = useState(readSystemTheme);
+  const theme = override ?? systemTheme;
 
   useEffect(() => {
     applyThemeClass(theme);
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch (err) {
-      console.warn('Theme preference could not be persisted:', err);
-    }
   }, [theme]);
 
   useEffect(() => {
+    const query = getDarkQuery();
+    if (!query) return undefined;
+    const onChange = (event) => setSystemTheme(event.matches ? 'dark' : 'light');
+    // Safari < 14 only implements the deprecated addListener API.
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', onChange);
+      return () => query.removeEventListener('change', onChange);
+    }
+    query.addListener(onChange);
+    return () => query.removeListener(onChange);
+  }, []);
+
+  useEffect(() => {
     const onStorage = (event) => {
-      if (event.key !== THEME_STORAGE_KEY) return;
-      if (event.newValue === 'light' || event.newValue === 'dark') {
-        setThemeState(event.newValue);
+      // `key === null` means another tab called localStorage.clear(); a null
+      // `newValue` means the override was removed. Garbage values are ignored.
+      if (event.key !== THEME_STORAGE_KEY && event.key !== null) return;
+      if (event.key === null || event.newValue === null) {
+        setOverride(null);
+        return;
       }
+      const next = toOverride(event.newValue);
+      if (next) setOverride(next);
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const setTheme = useCallback((next) => {
-    setThemeState(next === 'light' ? 'light' : 'dark');
+  const persistOverride = useCallback((next) => {
+    setOverride(next);
+    try {
+      if (next) localStorage.setItem(THEME_STORAGE_KEY, next);
+      else localStorage.removeItem(THEME_STORAGE_KEY);
+    } catch (err) {
+      console.warn('Theme preference could not be persisted:', err);
+    }
   }, []);
+
+  const setTheme = useCallback(
+    (next) => persistOverride(next === 'light' ? 'light' : 'dark'),
+    [persistOverride],
+  );
 
   const toggleTheme = useCallback(() => {
-    setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  }, []);
+    persistOverride(theme === 'dark' ? 'light' : 'dark');
+  }, [persistOverride, theme]);
+
+  const resetToSystemTheme = useCallback(() => persistOverride(null), [persistOverride]);
 
   const value = useMemo(
-    () => ({ theme, setTheme, toggleTheme, isDark: theme === 'dark' }),
-    [theme, setTheme, toggleTheme],
+    () => ({
+      theme,
+      setTheme,
+      toggleTheme,
+      resetToSystemTheme,
+      isDark: theme === 'dark',
+      followsSystem: override === null,
+    }),
+    [theme, setTheme, toggleTheme, resetToSystemTheme, override],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

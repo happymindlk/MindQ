@@ -35,7 +35,7 @@ export default function UserMenu({ fullName, email, settingsHref, onSignOut }) {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
-        className="flex items-center gap-1.5 min-w-0 rounded-md px-1.5 py-1 text-muted hover:text-foreground hover:bg-surface-raised focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 data-[state=open]:bg-surface-raised data-[state=open]:text-foreground"
+        className="flex items-center gap-1.5 min-w-0 rounded-md border border-transparent px-1.5 py-1 text-muted transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:border-primary/40 data-[state=open]:bg-primary/10 data-[state=open]:text-primary"
         aria-label="Open account menu"
       >
         <UserCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
@@ -72,7 +72,7 @@ export default function UserMenu({ fullName, email, settingsHref, onSignOut }) {
 
           <DropdownMenu.Item
             onSelect={onSignOut}
-            className={`${ITEM_BASE} text-rose-600 dark:text-rose-400 data-[highlighted]:bg-rose-50 dark:data-[highlighted]:bg-rose-950/40`}
+            className={`${ITEM_BASE} text-slate-700 dark:text-slate-200 data-[highlighted]:bg-primary/10 data-[highlighted]:text-primary`}
           >
             <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
             Sign Out
