@@ -11,7 +11,6 @@ const ROUTE_TITLES = [
   ['/admin/login', 'Admin sign in'],
   ['/admin/forgot-password', 'Forgot password'],
   ['/admin/reset-password', 'Reset password'],
-  ['/pending-approval', 'Pending approval'],
   ['/public/track/:secret', 'Assessment progress'],
 
   ['/admin', 'Manage Corporates'],

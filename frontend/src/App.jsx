@@ -21,7 +21,6 @@ import AssessmentHistory from './pages/admin/AssessmentHistory';
 import CandidateReport from './pages/admin/CandidateReport';
 import CandidateReportPreview from './pages/admin/CandidateReportPreview';
 import AccountSettings from './pages/admin/AccountSettings';
-import PendingApproval from './pages/PendingApproval';
 
 import ClientLogin from './pages/client/login';
 import ClientReview from './pages/client/Review';
@@ -67,7 +66,7 @@ function RecoveryRedirect({ children }) {
  * Unauthenticated → /admin/login. Ops/admin → /admin/dashboard. HR → /client/*.
  */
 function RootRedirect() {
-  const { session, corporateId, loading, isOps } = useAuth();
+  const { session, loading, isOps } = useAuth();
 
   if (loading) {
     return <PageLoader />;
@@ -75,10 +74,6 @@ function RootRedirect() {
 
   if (!session) {
     return <Navigate to="/admin/login" replace />;
-  }
-
-  if (!corporateId) {
-    return <Navigate to="/pending-approval" replace />;
   }
 
   if (isOps) {
@@ -102,7 +97,8 @@ function App() {
           <Route path="/admin/forgot-password" element={<ForgotPassword />} />
           <Route path="/admin/reset-password" element={<ResetPassword />} />
           <Route path="/client/login" element={<ClientLogin />} />
-          <Route path="/pending-approval" element={<PendingApproval />} />
+          {/* Retired waitlist screen; old bookmarks fall through to the role redirect. */}
+          <Route path="/pending-approval" element={<Navigate to="/" replace />} />
           <Route path="/public/track/:secret" element={<PublicTrack />} />
           <Route path="/client/review/:packageToken" element={<ClientReview />} />
 

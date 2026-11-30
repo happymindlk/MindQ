@@ -9,7 +9,7 @@ import PageLoader from './ui/PageLoader';
  * The HR client portal uses its own token and guard (`pages/client/client-route`).
  */
 export default function ProtectedRoute({ children }) {
-  const { session, corporateId, loading, isOps, locked, lockedEmail, unlockSession, clearLock } =
+  const { session, loading, isOps, locked, lockedEmail, unlockSession, clearLock } =
     useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -44,10 +44,6 @@ export default function ProtectedRoute({ children }) {
 
   if (!session) {
     return <Navigate to="/admin/login" replace state={{ from: location }} />;
-  }
-
-  if (!corporateId) {
-    return <Navigate to="/pending-approval" replace />;
   }
 
   if (!isOps) {

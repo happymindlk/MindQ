@@ -14,7 +14,6 @@ from starlette.datastructures import MutableHeaders
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.api.v1.beta_access import router as beta_access_router
 from app.api.v1.invites import router as invites_router
 from app.api.v1.router import api_router
 from app.config import settings
@@ -310,8 +309,6 @@ app.add_middleware(
 )
 
 app.include_router(api_router, prefix="/api/v1")
-# Gated beta waitlist (exact path requested by product): POST /api/request-beta-access
-app.include_router(beta_access_router, prefix="/api")
 # HR candidate invite (exact path): POST /api/candidates/invite
 app.include_router(invites_router, prefix="/api/candidates", tags=["invites"])
 

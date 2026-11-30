@@ -101,16 +101,12 @@ class Settings(BaseSettings):
     AWS_ACCESS_KEY_ID: str = ""
     AWS_SECRET_ACCESS_KEY: str = ""
     EMAIL_FROM: str = "MindQ <noreply@mindqtalent.com>"
-    # Inbox for gated beta / waitlist access requests (and other admin alerts).
+    # Inbox for internal admin alerts.
     ADMIN_NOTIFICATION_EMAIL: str = "muhamadnas44@gmail.com"
     # Candidate Technical Support inbox (SES destination for support tickets).
     SUPPORT_EMAIL: str = "support@mindqtalent.com"
     # Legacy alias — prefer ADMIN_NOTIFICATION_EMAIL.
     BETA_ACCESS_ADMIN_EMAIL: str = ""
-    # Comma-separated emails that skip waitlist and auto-provision into the
-    # local "acme" test tenant (e.g. "dev@example.com,qa@example.com").
-    # NoDecode: pydantic-settings otherwise JSON-parses list env values first.
-    AUTO_APPROVE_EMAILS: Annotated[list[str], NoDecode] = []
     # Public origin of the React app (no trailing slash). Invite emails link to
     # `{FRONTEND_URL}/portal?code=…`. Blank → request Origin → production.
     FRONTEND_URL: str = ""
@@ -202,18 +198,6 @@ class Settings(BaseSettings):
             return text
         return [str(value).strip()]
 
-    @field_validator("AUTO_APPROVE_EMAILS", mode="before")
-    @classmethod
-    def _parse_auto_approve_emails(cls, value: object) -> list[str]:
-        """Accept JSON lists or comma-separated env strings."""
-        if value is None or value == "":
-            return []
-        if isinstance(value, list):
-            return [str(item).strip().lower() for item in value if str(item).strip()]
-        if isinstance(value, str):
-            return [part.strip().lower() for part in value.split(",") if part.strip()]
-        return []
-
     @property
     def redis_url_has_password(self) -> bool:
         """True when ``REDIS_URL`` carries a password (``redis://:pass@host``)."""
@@ -223,11 +207,6 @@ class Settings(BaseSettings):
             return bool(urlparse((self.REDIS_URL or "").strip()).password)
         except ValueError:
             return False
-
-    @property
-    def auto_approve_email_set(self) -> set[str]:
-        """Lowercased emails eligible for local auto-provisioning."""
-        return set(self.AUTO_APPROVE_EMAILS)
 
     @property
     def is_production(self) -> bool:
