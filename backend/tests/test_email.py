@@ -11,7 +11,6 @@ from app.services.email import (
     format_deadline_timestamp,
     format_package_label,
     render_admin_password_reset_html,
-    render_beta_access_request_html,
     render_candidate_invite_html,
     render_candidate_nudge_html,
     render_hr_completion_html,
@@ -388,10 +387,6 @@ def _all_templates() -> dict[str, str]:
         "candidate_otp": render_universal_otp_html("Candidate Portal", "654321"),
         "admin_password_reset": render_admin_password_reset_html(
             "https://qa.example.test/reset?token=abc"
-        ),
-        "beta_access": render_beta_access_request_html(
-            "hr@example.com",
-            "11111111-2222-3333-4444-555555555555",
         ),
     }
 

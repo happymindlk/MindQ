@@ -224,7 +224,7 @@ async def touch_last_seen_throttled(db: AsyncSession, candidate: Candidate) -> b
 
 
 class SupabaseUserContext:
-    """Authenticated Supabase Auth user (corporate_id optional / gated beta)."""
+    """Authenticated Supabase Auth user (corporate_id optional until provisioned)."""
 
     def __init__(
         self,
