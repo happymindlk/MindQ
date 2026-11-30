@@ -64,7 +64,7 @@ function CandidateTable({ candidates }) {
                     disabled={!ready}
                     onClick={() => navigate(c.report_path || `/client/candidates/${c.candidate_id}`)}
                     title={ready ? 'Open MindQ Report' : 'Available once the candidate completes all assessments'}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-fg transition-colors hover:bg-primary-hover active:bg-primary-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-muted"
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-primary-text transition-colors hover:bg-primary/10 active:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:bg-transparent disabled:text-muted"
                   >
                     <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                     View Report
