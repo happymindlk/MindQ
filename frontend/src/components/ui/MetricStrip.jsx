@@ -16,9 +16,9 @@ export default function MetricStrip({ items = [], className = '' }) {
   return (
     <div
       className={`
-        grid grid-cols-1 divide-y divide-slate-200 dark:divide-neutral-800
+        grid grid-cols-1 divide-y divide-border
         ${gridCols[count]} sm:divide-y-0 sm:divide-x
-        rounded-lg border border-slate-200 dark:border-neutral-800 bg-surface overflow-hidden
+        rounded-lg border border-border bg-surface overflow-hidden
         ${className}
       `}
     >
@@ -39,7 +39,7 @@ export default function MetricStrip({ items = [], className = '' }) {
             {item.value}
           </p>
           {item.hint && (
-            <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">{item.hint}</p>
+            <p className="mt-0.5 text-xs text-muted">{item.hint}</p>
           )}
         </div>
       ))}

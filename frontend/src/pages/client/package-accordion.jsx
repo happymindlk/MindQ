@@ -20,7 +20,7 @@ function PackageAccordion({ pkg, open, onToggle, companyName }) {
         onClick={() => onToggle(pkg.id)}
         aria-expanded={open}
         aria-controls={panelId}
-        className="flex w-full items-center gap-4 px-4 py-3 text-left transition-colors hover:bg-surface-raised/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-600"
+        className="flex w-full items-center gap-4 px-4 py-3 text-left transition-colors hover:bg-surface-raised/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <ChevronDown
           aria-hidden="true"
@@ -38,7 +38,7 @@ function PackageAccordion({ pkg, open, onToggle, companyName }) {
             className="hidden h-1.5 w-24 overflow-hidden rounded-full bg-surface-raised sm:block"
             role="presentation"
           >
-            <div className="h-full rounded-full bg-indigo-600" style={{ width: `${Math.round(ratio * 100)}%` }} />
+            <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(ratio * 100)}%` }} />
           </div>
           <span className="text-xs tabular-nums text-foreground">
             <span className="font-semibold text-foreground">{pkg.total_completed}</span>

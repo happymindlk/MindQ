@@ -11,7 +11,7 @@ export default function PageHeader({ title, description, actions, className = ''
       <div className="min-w-0">
         <h1 className="text-xl font-semibold tracking-normal text-foreground">{title}</h1>
         {description && (
-          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 max-w-2xl">{description}</p>
+          <p className="mt-1 text-xs text-muted max-w-2xl">{description}</p>
         )}
       </div>
       {actions && (

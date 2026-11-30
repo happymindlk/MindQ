@@ -1,10 +1,10 @@
 import React from 'react';
 
 const variants = {
-  default: 'bg-surface border border-slate-200 dark:border-neutral-800',
-  elevated: 'bg-surface-raised border border-slate-200 dark:border-neutral-800',
+  default: 'bg-surface border border-border',
+  elevated: 'bg-surface-raised border border-border',
   interactive:
-    'bg-surface border border-slate-200 dark:border-neutral-800 cursor-pointer transition-colors duration-150 ease-out hover:border-neutral-400 dark:hover:border-neutral-700',
+    'bg-surface border border-border cursor-pointer transition-colors duration-150 ease-out hover:border-muted/60',
   flush: 'bg-transparent border-0',
 };
 

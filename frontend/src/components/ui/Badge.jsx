@@ -1,7 +1,7 @@
 import React from 'react';
 
 const NEUTRAL =
-  'bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700';
+  'bg-surface-raised text-muted border border-border';
 
 const variants = {
   success:
@@ -42,10 +42,10 @@ const dotColors = {
   scoring: 'bg-blue-400',
   indigo: 'bg-indigo-500',
   facet: 'bg-indigo-500',
-  neutral: 'bg-neutral-400',
-  muted: 'bg-neutral-400',
-  archived: 'bg-neutral-400',
-  locked: 'bg-neutral-400',
+  neutral: 'bg-muted',
+  muted: 'bg-muted',
+  archived: 'bg-muted',
+  locked: 'bg-muted',
 };
 
 const pulseVariants = new Set(['success', 'completed', 'active', 'scoring']);

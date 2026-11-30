@@ -53,7 +53,7 @@ export default function ClientDashboard() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search suites or candidates"
             disabled={!hasPackages}
-            className="h-9 w-full rounded-md border border-border bg-surface-raised pl-9 pr-3 text-sm text-foreground placeholder:text-muted focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600 disabled:opacity-50"
+            className="h-9 w-full rounded-md border border-border bg-surface-raised pl-9 pr-3 text-sm text-foreground placeholder:text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
           />
         </label>
       </div>

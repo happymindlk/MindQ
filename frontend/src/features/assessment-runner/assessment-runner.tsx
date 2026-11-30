@@ -693,7 +693,7 @@ export function AssessmentRunner({
             >
               <div className="flex items-start gap-3">
                 <Info
-                  className="mt-0.5 h-5 w-5 shrink-0 text-[#7048E2] dark:text-purple-400"
+                  className="mt-0.5 h-5 w-5 shrink-0 text-primary-text"
                   aria-hidden
                 />
                 <p className="text-sm font-medium leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">
@@ -710,10 +710,10 @@ export function AssessmentRunner({
               {current.disclaimer_text}
             </p>
           )}
-          <h2 className="mb-2 text-lg font-semibold tabular-nums text-[#7048E2] dark:text-violet-300 sm:text-xl">
+          <h2 className="mb-2 text-lg font-semibold tabular-nums text-primary-text sm:text-xl">
             {questionLabel}
           </h2>
-          <div id={`q-${current.id}`} className="text-lg font-medium leading-relaxed text-slate-900 dark:text-slate-100">
+          <div id={`q-${current.id}`} className="text-lg font-medium leading-relaxed text-foreground">
             <MarkdownText source={current.text} />
           </div>
           {mediaSrc && (
@@ -743,7 +743,7 @@ export function AssessmentRunner({
               type="button"
               onClick={() => handleNext()}
               disabled={!canAdvance || timeUp || submitting}
-              className="inline-flex h-10 items-center gap-1 rounded-md border-0 bg-[#7048E2] px-4 text-sm font-medium text-white shadow-none transition-colors duration-150 hover:bg-[#5e3cc4] active:bg-[#4f32a6] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7048E2] focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-[#7048E2]"
+              className="inline-flex h-10 items-center gap-1 rounded-md border-0 bg-primary px-4 text-sm font-medium text-primary-fg shadow-none transition-colors duration-150 hover:bg-primary-hover active:bg-primary-active focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-primary"
             >
               {index === questions.length - 1 ? 'Submit test' : 'Next question'}
               {index < questions.length - 1 && <ChevronRight className="h-4 w-4" aria-hidden />}

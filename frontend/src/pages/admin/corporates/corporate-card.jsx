@@ -52,7 +52,7 @@ function CorporateCard({ corporate, onOpen, onEdit, onDelete }) {
       aria-label={`Open ${corporate.name}`}
       onClick={() => onOpen(corporate)}
       onKeyDown={handleKeyDown}
-      className="group h-24 flex items-center gap-4 px-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 cursor-pointer transition-colors duration-150 ease-out hover:border-indigo-500/60 hover:bg-slate-50 dark:hover:bg-slate-800/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+      className="group h-24 flex items-center gap-4 px-4 rounded-lg border border-border bg-surface cursor-pointer transition-colors duration-150 ease-out hover:border-primary/60 hover:bg-surface-raised focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
     >
       <CorporateLogo name={corporate.name} logoUrl={corporate.logo_url} size="lg" />
 
