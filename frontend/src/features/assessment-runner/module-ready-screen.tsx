@@ -1,3 +1,5 @@
+import { formatExactDuration } from '../candidate-dashboard/catalog-duration';
+
 /**
  * Instruction gate shown before a module attempt starts.
  * The countdown / IN_PROGRESS transition must wait for this CTA.
@@ -32,8 +34,7 @@ export function ModuleReadyScreen({
   onExit,
   exitLabel = 'Back to dashboard',
 }: ModuleReadyScreenProps) {
-  const minutes =
-    durationSeconds && durationSeconds > 0 ? Math.max(1, Math.round(durationSeconds / 60)) : null;
+  const allocated = formatExactDuration(durationSeconds);
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4 py-16 text-center">
@@ -48,10 +49,10 @@ export function ModuleReadyScreen({
       ) : null}
       <p className="text-lg font-semibold text-foreground">{title}</p>
       {description ? <p className="text-sm leading-relaxed text-muted">{description}</p> : null}
-      {minutes ? (
+      {allocated ? (
         <p className="text-xs text-muted">
-          Timed module · about {minutes} minute{minutes === 1 ? '' : 's'}. The countdown starts when
-          you begin.
+          Timed module · You have {allocated} to complete this module. The countdown starts when you
+          begin.
         </p>
       ) : (
         <p className="text-xs text-muted">The assessment starts when you confirm you are ready.</p>

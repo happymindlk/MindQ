@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   catalogDurationSeconds,
+  formatExactDuration,
   resolveTestDurationSeconds,
 } from './catalog-duration';
 
@@ -47,5 +48,32 @@ describe('resolveTestDurationSeconds', () => {
         time_limit_seconds: null,
       }),
     ).toBe(1200);
+  });
+});
+
+describe('formatExactDuration', () => {
+  it.each([
+    [330, '5 mins and 30 secs'],
+    [300, '5 mins'],
+    [1200, '20 mins'],
+    [61, '1 min and 1 sec'],
+    [60, '1 min'],
+    [45, '45 secs'],
+    [1, '1 sec'],
+    [270.4, '4 mins and 30 secs'],
+  ])('formats %d s as "%s"', (seconds, label) => {
+    expect(formatExactDuration(seconds)).toBe(label);
+  });
+
+  it('returns null for untimed or invalid durations', () => {
+    expect(formatExactDuration(null)).toBeNull();
+    expect(formatExactDuration(undefined)).toBeNull();
+    expect(formatExactDuration(0)).toBeNull();
+    expect(formatExactDuration(-5)).toBeNull();
+    expect(formatExactDuration(Number.NaN)).toBeNull();
+  });
+
+  it('never uses approximate wording', () => {
+    expect(formatExactDuration(330)).not.toMatch(/about|approx|~/i);
   });
 });

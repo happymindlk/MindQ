@@ -56,3 +56,24 @@ function coercePositiveSeconds(value: number | string | null | undefined): numbe
   if (!Number.isFinite(n) || n <= 0) return null;
   return Math.round(n);
 }
+
+/**
+ * Format an exact allocated duration as `X mins and Y secs`.
+ *
+ * Seconds are omitted when zero (`5 mins`) and minutes when under a minute
+ * (`45 secs`). Units are singular for 1 (`1 min and 1 sec`).
+ *
+ * @param seconds - Allocated duration in seconds.
+ * @returns Formatted label, or null when untimed / invalid.
+ */
+export function formatExactDuration(seconds: number | null | undefined): string | null {
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return null;
+  const total = Math.round(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  const minPart = `${mins} ${mins === 1 ? 'min' : 'mins'}`;
+  const secPart = `${secs} ${secs === 1 ? 'sec' : 'secs'}`;
+  if (mins === 0) return secPart;
+  if (secs === 0) return minPart;
+  return `${minPart} and ${secPart}`;
+}

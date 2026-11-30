@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { persistLoginDraft } from '../../lib/device';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
 import {
@@ -64,11 +64,23 @@ export function useCandidateOtpLogin(
     }
   }, [initialAccessCode]);
 
+  const mountedRef = useRef(true);
   useEffect(() => {
-    if (cooldown <= 0) return undefined;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // One interval per cooldown window: started when the cooldown becomes active,
+  // cleared when it reaches 0, when verification succeeds (cooldown forced to 0),
+  // or on unmount / navigation away from the login page.
+  const cooldownActive = cooldown > 0;
+  useEffect(() => {
+    if (!cooldownActive) return undefined;
     const id = window.setInterval(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
     return () => window.clearInterval(id);
-  }, [cooldown]);
+  }, [cooldownActive]);
 
   const updateField = useCallback((field: keyof CandidateIdentity, value: string) => {
     setIdentity((prev) => {
@@ -118,11 +130,13 @@ export function useCandidateOtpLogin(
       session = await verifyCandidateOtp(identity, code, tempToken);
       persistCandidateSession(session);
     } catch (err) {
-      setError(message(err, 'Invalid or expired code'));
+      if (mountedRef.current) setError(message(err, 'Invalid or expired code'));
       return;
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
+    // Login succeeded: stop the resend countdown so no timer keeps running.
+    if (mountedRef.current) setCooldown(0);
     try {
       onAuthenticated(session);
     } catch (err) {
