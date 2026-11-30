@@ -6,12 +6,12 @@ import React from 'react';
 export default function PageHeader({ title, description, actions, className = '' }) {
   return (
     <div
-      className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${className}`}
+      className={`flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${className}`}
     >
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold tracking-normal text-foreground">{title}</h1>
+        <h1 className="break-words text-xl font-semibold tracking-normal text-foreground">{title}</h1>
         {description && (
-          <p className="mt-1 text-xs text-muted max-w-2xl">{description}</p>
+          <p className="mt-1 text-xs text-muted max-w-2xl break-words">{description}</p>
         )}
       </div>
       {actions && (

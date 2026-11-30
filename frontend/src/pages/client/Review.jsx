@@ -70,7 +70,11 @@ export default function ClientReview() {
         {loading && <SkeletonRows rows={6} />}
 
         {!loading && error && (
-          <EmptyState icon={Shield} title="Unavailable" description={error} />
+          <EmptyState
+            icon={Shield}
+            title="This review link is unavailable"
+            description={`${String(error).replace(/\.+$/, '')}. The link may have expired or been revoked. Ask your MindQ account manager for a new one.`}
+          />
         )}
 
         {!loading && payload && (
@@ -105,7 +109,11 @@ export default function ClientReview() {
             <ol className="rounded-lg border border-border bg-surface-raised divide-y divide-border">
               {payload.questions.length === 0 && (
                 <li>
-                  <EmptyState title="No technical items" className="py-10" />
+                  <EmptyState
+                    title="No technical items to review"
+                    description="This suite has no technical questions. You can still approve it, or contact your MindQ account manager if you expected items here."
+                    className="py-10"
+                  />
                 </li>
               )}
               {payload.questions.map((q, index) => (
@@ -113,7 +121,7 @@ export default function ClientReview() {
                   <p className="text-[11px] uppercase tracking-wider text-muted">
                     {String(index + 1).padStart(2, '0')} · {q.question_type}
                   </p>
-                  <p className="text-sm text-foreground mt-1">{q.prompt}</p>
+                  <p className="text-sm text-foreground mt-1 break-words">{q.prompt}</p>
                   {q.options?.length > 0 && (
                     <ul className="mt-2 space-y-1">
                       {q.options.map((opt) => (

@@ -255,8 +255,10 @@ export default function StatusTile({
         ) : null}
       </div>
 
-      <div className="flex-1">
-        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+      <div className="min-w-0 flex-1">
+        <h3 className="line-clamp-2 break-words text-sm font-semibold text-foreground" title={typeof title === 'string' ? title : undefined}>
+          {title}
+        </h3>
         {description && (
           <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted">{description}</p>
         )}

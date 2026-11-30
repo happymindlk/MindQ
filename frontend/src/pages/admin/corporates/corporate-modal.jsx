@@ -68,15 +68,16 @@ function HrEmailsEditor({ emails, disabled, onChange }) {
           {emails.map((email) => (
             <li
               key={email}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-300 dark:border-neutral-700 px-2 py-0.5 text-xs text-foreground"
+              className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-300 dark:border-neutral-700 px-2 py-0.5 text-xs text-foreground"
+              title={email}
             >
-              {email}
+              <span className="min-w-0 truncate">{email}</span>
               <button
                 type="button"
                 disabled={disabled}
                 onClick={() => onChange(emails.filter((e) => e !== email))}
                 aria-label={`Remove ${email}`}
-                className="p-0.5 rounded-full text-neutral-400 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-50"
+                className="shrink-0 p-0.5 rounded-full text-neutral-400 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-50"
               >
                 <X className="w-3 h-3" aria-hidden="true" />
               </button>

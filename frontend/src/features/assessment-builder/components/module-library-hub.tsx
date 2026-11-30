@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Brain, ClipboardList, Code2, Plus, Users } from 'lucide-react';
+import { Brain, ClipboardList, Code2, Plus, SearchX, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ASSESSMENT_CATEGORIES, CATEGORY_LABELS } from '../types/module';
 import type { AssessmentCategory, AssessmentModule, ModuleKind } from '../types/module';
@@ -71,6 +71,7 @@ interface ModuleLibraryHubProps {
   modules: AssessmentModule[];
   filter: HubFilter;
   search: string;
+  onClearSearch?: () => void;
   activeId: string | null;
   loading: boolean;
   onOpen: (id: string) => void;
@@ -82,6 +83,7 @@ export function ModuleLibraryHub({
   modules,
   filter,
   search,
+  onClearSearch,
   activeId,
   loading,
   onOpen,
@@ -131,9 +133,42 @@ export function ModuleLibraryHub({
     );
   }
 
+  const isSearching = search.trim().length > 0;
+  // While searching, hide empty categories; if nothing matches anywhere, show
+  // one combined no-results state instead of a dashed box per category.
+  const visibleSections = isSearching
+    ? sections.filter((key) => (grouped.get(key)?.length ?? 0) > 0)
+    : sections;
+
+  if (isSearching && visibleSections.length === 0) {
+    return (
+      <div
+        role="status"
+        className="flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-white px-4 py-12 text-center dark:border-slate-800 dark:bg-slate-950/60"
+      >
+        <SearchX className="mb-3 h-6 w-6 text-slate-400 dark:text-slate-500" aria-hidden />
+        <p className="max-w-full break-words text-sm font-semibold text-slate-900 dark:text-slate-100">
+          No modules match &ldquo;{search.trim()}&rdquo;
+        </p>
+        <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-slate-400">
+          Search looks at module titles, descriptions, and categories. Try a different term.
+        </p>
+        {onClearSearch && (
+          <button
+            type="button"
+            onClick={onClearSearch}
+            className="mt-4 inline-flex items-center rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-indigo-400 hover:text-indigo-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-800 dark:text-slate-300 dark:hover:border-indigo-500/60 dark:hover:text-indigo-300"
+          >
+            Clear search
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
-      {sections.map((key) => {
+      {visibleSections.map((key) => {
         const meta = SECTION_META[key];
         const items = grouped.get(key) ?? [];
         const headingId = `hub-section-${key}`;
@@ -165,9 +200,9 @@ export function ModuleLibraryHub({
             {items.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center dark:border-slate-800 dark:bg-slate-950/60">
                 <p className="text-sm text-slate-600 dark:text-slate-300">
-                  {search.trim() ? 'No modules match this search.' : `No ${meta.label.toLowerCase()} modules yet.`}
+                  {`No ${meta.label.toLowerCase()} modules yet.`}
                 </p>
-                {!search.trim() && key !== 'uncategorized' && (
+                {key !== 'uncategorized' && (
                   <button
                     type="button"
                     onClick={() => onCreate(meta.kind, meta.category)}

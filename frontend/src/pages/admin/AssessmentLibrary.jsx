@@ -138,6 +138,7 @@ export default function AssessmentLibrary() {
         library={library}
         filter={activeTab}
         search={search}
+        onClearSearch={() => setSearch('')}
         createDraft={createDraft}
         onCreateDraftChange={setCreateDraft}
       />

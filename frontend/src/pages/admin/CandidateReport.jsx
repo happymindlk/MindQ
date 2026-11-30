@@ -308,15 +308,15 @@ export default function CandidateReport() {
       {synthesis.summary && (
         <section>
           <h2 className="metric-label mb-2">Executive summary</h2>
-          <p className="text-sm text-foreground leading-relaxed max-w-3xl">{synthesis.summary}</p>
+          <p className="text-sm text-foreground leading-relaxed max-w-prose">{synthesis.summary}</p>
         </section>
       )}
 
       {(synthesis.strengths.length > 0 || synthesis.risks.length > 0) && (
-        <section className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+        <section className="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-5xl">
           <div>
             <h2 className="metric-label mb-2">Strengths</h2>
-            <ul className="space-y-1.5 text-sm text-foreground">
+            <ul className="space-y-1.5 text-sm text-foreground max-w-prose">
               {synthesis.strengths.map((item) => (
                 <li key={item}>{item}</li>
               ))}
@@ -324,7 +324,7 @@ export default function CandidateReport() {
           </div>
           <div>
             <h2 className="metric-label mb-2">Risks &amp; anti-patterns</h2>
-            <ul className="space-y-1.5 text-sm text-foreground">
+            <ul className="space-y-1.5 text-sm text-foreground max-w-prose">
               {synthesis.risks.map((item) => (
                 <li key={item}>{item}</li>
               ))}
@@ -336,7 +336,12 @@ export default function CandidateReport() {
       <section>
         <h2 className="metric-label mb-3">Question review</h2>
         {sections.length === 0 ? (
-          <p className="text-sm text-neutral-500">No assessments in this suite.</p>
+          <EmptyState
+            icon={FileText}
+            title="No assessments in this suite"
+            description="Add assessments to this suite in the Suite Builder to see a question-by-question review here."
+            className="rounded-lg border border-dashed border-border py-8"
+          />
         ) : (
           <div className="space-y-3">
             {sections.map((section) => (
@@ -345,7 +350,7 @@ export default function CandidateReport() {
                 className="rounded-lg border border-slate-200 dark:border-neutral-800 bg-surface overflow-hidden"
               >
                 <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-slate-200 dark:border-neutral-800">
-                  <h3 className="text-sm font-medium text-foreground font-display">{section.title}</h3>
+                  <h3 className="min-w-0 truncate text-sm font-medium text-foreground font-display">{section.title}</h3>
                   {section.score != null && (
                     <span className="tabular-data text-xs text-primary font-display">
                       {`${section.score}%`}
@@ -355,11 +360,13 @@ export default function CandidateReport() {
                 {section.notes && (
                   <div className="mx-3 mt-3 mb-1 border-l-2 border-primary pl-3 py-0.5">
                     <p className="metric-label mb-1">Assessment notes</p>
-                    <p className="text-sm text-foreground/90">{section.notes}</p>
+                    <p className="text-sm text-foreground/90 max-w-prose break-words">{section.notes}</p>
                   </div>
                 )}
                 {section.questions.length === 0 ? (
-                  <p className="px-3 py-3 text-sm text-neutral-500">No questions recorded.</p>
+                  <p className="px-3 py-3 text-sm text-muted">
+                    No questions recorded. The candidate may not have started this assessment yet.
+                  </p>
                 ) : (
                   section.questions.map((question, idx) => (
                     <QuestionRow key={question.key} question={question} defaultOpen={idx === 0} />

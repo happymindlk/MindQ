@@ -19,6 +19,7 @@ interface AssessmentBuilderWorkspaceProps {
   library: ModuleLibraryState;
   filter: HubFilter;
   search: string;
+  onClearSearch?: () => void;
   createDraft: CreateModuleDraft | null;
   onCreateDraftChange: (draft: CreateModuleDraft | null) => void;
 }
@@ -34,6 +35,7 @@ export function AssessmentBuilderWorkspace({
   library,
   filter,
   search,
+  onClearSearch,
   createDraft,
   onCreateDraftChange,
 }: AssessmentBuilderWorkspaceProps) {
@@ -130,6 +132,7 @@ export function AssessmentBuilderWorkspace({
         modules={modules}
         filter={filter}
         search={search}
+        onClearSearch={onClearSearch}
         activeId={openId}
         loading={loading}
         onOpen={setOpenId}

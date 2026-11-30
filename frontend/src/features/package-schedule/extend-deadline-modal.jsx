@@ -56,7 +56,9 @@ export default function ExtendDeadlineModal({ isOpen, onClose, pkg, onSaved }) {
         }}
       >
         <div>
-          <p className="text-sm font-medium text-foreground">{pkg?.title}</p>
+          <p className="truncate text-sm font-medium text-foreground" title={pkg?.title}>
+            {pkg?.title}
+          </p>
           <p className="mt-1 text-xs text-muted">
             Current deadline:{' '}
             <span className="font-medium text-foreground tabular-data">
