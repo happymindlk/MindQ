@@ -28,7 +28,7 @@ const Input = forwardRef(({ label, error, icon: Icon, className = '', id, ...pro
             focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:border-primary
             transition-colors duration-150 ease-out
             ${Icon ? 'pl-9' : 'pl-3'} pr-3
-            ${error ? 'border-danger' : 'border-slate-200 dark:border-neutral-800 hover:border-neutral-400 dark:hover:border-neutral-700'}
+            ${error ? 'border-danger' : 'border-border hover:border-muted/60'}
             ${className}
           `}
           {...props}

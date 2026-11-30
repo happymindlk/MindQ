@@ -38,7 +38,7 @@ function CorporatePackageCard({ pkg, corporateId, onShare, onShareWithCandidates
   const badge = STATUS_BADGE[pkg.status] ?? STATUS_BADGE.draft;
 
   return (
-    <article className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <article className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-6">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="truncate font-display text-sm font-bold text-slate-900 dark:text-slate-100">{pkg.title}</h3>

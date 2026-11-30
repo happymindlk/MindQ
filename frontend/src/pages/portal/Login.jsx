@@ -12,13 +12,13 @@ import {
 } from '../../features/candidate-auth/use-candidate-otp-login';
 
 const FIELD_INPUT =
-  'w-full pl-10 pr-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#7048E2]/20 focus:border-[#7048E2] transition-colors disabled:opacity-60';
+  'w-full pl-10 pr-4 py-2.5 bg-surface border border-border rounded-lg text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors disabled:opacity-60';
 
 const FIELD_LABEL =
   'block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5';
 
 const CTA_PRIMARY =
-  'w-full bg-[#7048E2] hover:bg-[#5e3cc4] active:bg-[#4f32a6] text-white font-medium py-2.5 rounded-lg transition-all shadow-sm flex items-center justify-center';
+  'w-full bg-primary hover:bg-primary-hover active:bg-primary-active text-primary-fg font-medium py-2.5 rounded-lg transition-all shadow-sm flex items-center justify-center';
 
 function IconKey({ className = 'w-4 h-4' }) {
   return (
@@ -126,7 +126,7 @@ function StepIndicator({ step }) {
         <span
           className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
             detailsActive
-              ? 'bg-[#7048E2] text-white'
+              ? 'bg-primary text-primary-fg'
               : 'bg-slate-100 text-slate-400 dark:bg-slate-800'
           }`}
         >
@@ -135,7 +135,7 @@ function StepIndicator({ step }) {
         <span
           className={`text-xs ${
             detailsActive
-              ? 'font-medium text-slate-900 dark:text-slate-100'
+              ? 'font-medium text-foreground'
               : 'text-slate-400'
           }`}
         >
@@ -150,7 +150,7 @@ function StepIndicator({ step }) {
         <span
           className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
             codeActive
-              ? 'bg-[#7048E2] text-white'
+              ? 'bg-primary text-primary-fg'
               : 'bg-slate-100 text-slate-400 dark:bg-slate-800'
           }`}
         >
@@ -159,7 +159,7 @@ function StepIndicator({ step }) {
         <span
           className={`text-xs ${
             codeActive
-              ? 'font-medium text-slate-900 dark:text-slate-100'
+              ? 'font-medium text-foreground'
               : 'text-slate-400'
           }`}
         >
@@ -218,7 +218,7 @@ function CandidateLogin({ initialAccessCode }) {
   if (!sessionChecked) {
     return (
       <div className="flex-1 flex flex-col justify-center items-center w-full py-8" role="status" aria-label="Checking session">
-        <IconSpinner className="h-5 w-5 text-[#7048E2]" />
+        <IconSpinner className="h-5 w-5 text-primary" />
       </div>
     );
   }
@@ -227,10 +227,10 @@ function CandidateLogin({ initialAccessCode }) {
     <div className="flex-1 flex flex-col justify-center items-center w-full py-8">
       <div className="w-full max-w-md">
         <div className="mb-6 text-center">
-          <h1 className="font-display text-2xl font-bold tracking-normal text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-2xl font-bold tracking-normal text-foreground">
             {step === 'details' ? 'Welcome to Your Assessment' : 'Check your inbox'}
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+          <p className="mt-2 text-sm leading-relaxed text-muted">
             {step === 'details'
               ? 'Before you begin, please enter your details to access your assessment. Provide your first name and last name as they appear on your application, along with the email address you provided to the recruitment team.'
               : 'Enter the code we emailed you to continue to your assessment.'}
@@ -309,7 +309,7 @@ function CandidateLogin({ initialAccessCode }) {
                   onChange={(e) => login.setTermsAccepted(e.target.checked)}
                   disabled={loading}
                   required
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-[#7048E2] focus:ring-[#7048E2]"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-primary focus:ring-ring"
                 />
                 <span>
                   I have read and agree to the{' '}
@@ -319,7 +319,7 @@ function CandidateLogin({ initialAccessCode }) {
                       e.preventDefault();
                       setLegalDoc('privacy');
                     }}
-                    className="font-medium text-[#5e3cc4] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7048E2]"
+                    className="font-medium text-primary-text underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     Privacy Policy
                   </button>{' '}
@@ -330,7 +330,7 @@ function CandidateLogin({ initialAccessCode }) {
                       e.preventDefault();
                       setLegalDoc('terms');
                     }}
-                    className="font-medium text-[#5e3cc4] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7048E2]"
+                    className="font-medium text-primary-text underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     Terms &amp; Conditions
                   </button>.
@@ -349,8 +349,8 @@ function CandidateLogin({ initialAccessCode }) {
             </form>
           ) : (
             <form onSubmit={submitCode} className="space-y-4" noValidate>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                Code sent to <span className="break-all font-medium text-slate-900 dark:text-slate-100">{identity.email.trim()}</span>
+              <p className="text-sm text-muted">
+                Code sent to <span className="break-all font-medium text-foreground">{identity.email.trim()}</span>
               </p>
               <div>
                 <label htmlFor="candidate-otp" className={FIELD_LABEL}>
@@ -367,9 +367,9 @@ function CandidateLogin({ initialAccessCode }) {
                   onChange={(e) => login.setCode(e.target.value)}
                   disabled={loading}
                   aria-describedby="candidate-otp-hint"
-                  className="block h-12 w-full rounded-lg border border-slate-200 bg-white px-3 text-center font-mono text-xl tracking-[0.4em] tabular-nums text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#7048E2] focus:outline-none focus:ring-2 focus:ring-[#7048E2]/20 disabled:opacity-60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+                  className="block h-12 w-full rounded-lg border border-slate-200 bg-white px-3 text-center font-mono text-xl tracking-[0.4em] tabular-nums text-slate-900 placeholder:text-slate-400 transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
                 />
-                <p id="candidate-otp-hint" className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                <p id="candidate-otp-hint" className="mt-2 text-xs text-muted">
                   {OTP_MIN_LENGTH}-digit code. Check spam if it does not arrive within a minute.
                 </p>
               </div>
@@ -388,7 +388,7 @@ function CandidateLogin({ initialAccessCode }) {
                   type="button"
                   onClick={login.editDetails}
                   disabled={loading}
-                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-slate-500 transition-colors hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-[#7048E2] disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-100"
+                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-slate-500 transition-colors hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-100"
                 >
                   <IconArrowLeft className="h-3.5 w-3.5" />
                   Edit details
@@ -397,7 +397,7 @@ function CandidateLogin({ initialAccessCode }) {
                   type="button"
                   onClick={() => void login.resendCode()}
                   disabled={loading || login.cooldown > 0}
-                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-[#5e3cc4] transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-[#7048E2] disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline"
+                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-primary-text transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline"
                 >
                   <IconRefresh className="h-3.5 w-3.5" />
                   {login.cooldown > 0 ? `Resend OTP in ${login.cooldown}s` : 'Resend OTP'}
@@ -406,7 +406,7 @@ function CandidateLogin({ initialAccessCode }) {
             </form>
           )}
         </Card>
-        <p className="mt-4 text-center text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+        <p className="mt-4 text-center text-xs leading-relaxed text-muted">
           If you experience any technical difficulties while accessing or completing the assessment, please click
           &lsquo;Technical Support&rsquo; to contact our technical support team.
         </p>

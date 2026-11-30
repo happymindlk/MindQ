@@ -25,7 +25,7 @@ function PackageGridSkeleton({ count = 3 }) {
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
-          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+          className="space-y-4 rounded-lg border border-border bg-surface p-6"
         >
           <div className="flex justify-between gap-3">
             <div className="flex-1 space-y-2">
@@ -235,7 +235,7 @@ export default function CorporateDetail() {
     <div className={pageClass}>
       {backButton}
 
-      <header className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <header className="flex items-center gap-4 rounded-lg border border-border bg-surface p-6">
         <CorporateLogo name={corporate.name} logoUrl={corporate.logo_url} size="lg" />
         <div className="min-w-0">
           <h1 className="truncate font-display text-xl font-bold text-slate-900 dark:text-slate-100">

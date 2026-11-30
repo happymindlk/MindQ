@@ -58,10 +58,10 @@ export default function DataTable({
   }
 
   return (
-    <div className={`border border-slate-200 dark:border-neutral-800 rounded-lg overflow-hidden bg-surface ${className}`}>
+    <div className={`border border-border rounded-lg overflow-hidden bg-surface ${className}`}>
       <div className="overflow-x-auto max-h-[min(70vh,720px)]">
         <table className="w-full text-left text-sm border-collapse">
-          <thead className="sticky top-0 z-10 bg-surface-raised text-neutral-500 dark:text-neutral-400 border-b border-slate-200 dark:border-neutral-800">
+          <thead className="sticky top-0 z-10 bg-surface-raised text-muted border-b border-border">
             <tr>
               {columns.map((col) => {
                 const align = col.align === 'right' ? 'text-right' : 'text-left';
@@ -92,7 +92,7 @@ export default function DataTable({
               })}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200 dark:divide-neutral-800 text-muted">
+          <tbody className="divide-y divide-border text-muted">
             {sorted.map((row) => {
               const rowId = getRowId(row);
               const interactive = Boolean(onRowClick);

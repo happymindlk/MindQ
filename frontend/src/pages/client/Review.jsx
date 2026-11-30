@@ -99,7 +99,7 @@ export default function ClientReview() {
               )}
             </div>
             {approveError && (
-              <p className="text-sm text-rose-400">{approveError}</p>
+              <p role="alert" className="text-sm text-danger">{approveError}</p>
             )}
 
             <ol className="rounded-lg border border-border bg-surface-raised divide-y divide-border">

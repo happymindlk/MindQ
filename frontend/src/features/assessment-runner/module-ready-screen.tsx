@@ -66,7 +66,7 @@ export function ModuleReadyScreen({
         onClick={onBegin}
         disabled={busy}
         aria-busy={busy || undefined}
-        className="inline-flex h-10 items-center justify-center rounded-md bg-[#7048E2] px-4 text-sm font-medium text-white hover:bg-[#5e3cc4] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7048E2] disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-fg hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
       >
         {busy ? 'Starting…' : beginLabel}
       </button>
