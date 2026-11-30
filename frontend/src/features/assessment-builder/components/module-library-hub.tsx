@@ -1,5 +1,10 @@
 import { useMemo } from 'react';
+<<<<<<< HEAD
 import { Plus, SearchX } from 'lucide-react';
+=======
+import { Brain, ClipboardList, Code2, Plus, SearchX, Users } from 'lucide-react';
+import type { ReactNode } from 'react';
+>>>>>>> origin/main
 import { ASSESSMENT_CATEGORIES, CATEGORY_LABELS } from '../types/module';
 import type { AssessmentCategory, AssessmentModule, ModuleKind } from '../types/module';
 import { ModuleCard } from './module-card';
