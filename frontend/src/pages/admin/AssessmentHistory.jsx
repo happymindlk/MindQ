@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Building2,
   CalendarClock,
@@ -18,6 +18,7 @@ import PageHeader from '../../components/ui/PageHeader';
 import InviteCandidateForm from '../../components/InviteCandidateForm';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
+import { useQueryParam } from '../../hooks/use-query-param';
 import Modal from '../../components/ui/Modal';
 import { SkeletonRows } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/useToast';
@@ -142,6 +143,7 @@ function HrInviteInline({ companyId, invitedEmail, onInvited }) {
 export default function AssessmentHistory() {
   const { companyId, packageId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { toast } = useToast();
   const [companies, setCompanies] = useState([]);
   const [packagesByCompany, setPackagesByCompany] = useState({});
@@ -153,7 +155,7 @@ export default function AssessmentHistory() {
   const [loadingPackages, setLoadingPackages] = useState({});
   const [loadingCandidates, setLoadingCandidates] = useState({});
   const [error, setError] = useState(null);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useQueryParam('q');
   const [hrEmails, setHrEmails] = useState({});
   const [downloadingId, setDownloadingId] = useState(null);
   const [deadlineTarget, setDeadlineTarget] = useState(null);
@@ -268,34 +270,39 @@ export default function AssessmentHistory() {
     );
   }, [companies, q]);
 
+  // Route params drive the drill-down; carry `?q=` along so search survives it.
+  const goTo = (pathname) => navigate({ pathname, search: location.search });
+
   const toggleCompany = (corpId) => {
+    const isOpen = expandedCompanies.has(corpId);
     setExpandedCompanies((prev) => {
       const next = new Set(prev);
-      if (next.has(corpId)) {
-        next.delete(corpId);
-        navigate('/admin/history');
-      } else {
-        next.add(corpId);
-        navigate(`/admin/history/${corpId}`);
-        void ensurePackagesForCompany(corpId);
-      }
+      if (isOpen) next.delete(corpId);
+      else next.add(corpId);
       return next;
     });
+    if (isOpen) {
+      goTo('/admin/history');
+    } else {
+      goTo(`/admin/history/${corpId}`);
+      void ensurePackagesForCompany(corpId);
+    }
   };
 
   const togglePackage = (corpId, pkgId) => {
+    const isOpen = expandedPackages.has(pkgId);
     setExpandedPackages((prev) => {
       const next = new Set(prev);
-      if (next.has(pkgId)) {
-        next.delete(pkgId);
-        navigate(`/admin/history/${corpId}`);
-      } else {
-        next.add(pkgId);
-        navigate(`/admin/history/${corpId}/${pkgId}`);
-        if (!candidatesByPackage[pkgId]) loadCandidates(pkgId);
-      }
+      if (isOpen) next.delete(pkgId);
+      else next.add(pkgId);
       return next;
     });
+    if (isOpen) {
+      goTo(`/admin/history/${corpId}`);
+    } else {
+      goTo(`/admin/history/${corpId}/${pkgId}`);
+      if (!candidatesByPackage[pkgId]) loadCandidates(pkgId);
+    }
   };
 
   const onDownloadReport = async (candidateId) => {

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Building2, Plus, Search, SearchX } from 'lucide-react';
 import Button from '../../components/ui/Button';
@@ -10,6 +10,7 @@ import CorporateCard from './corporates/corporate-card';
 import CorporateModal from './corporates/corporate-modal';
 import Modal from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/useToast';
+import { useQueryParam } from '../../hooks/use-query-param';
 import { filterCorporates, useCorporates } from './corporates/use-corporates';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
 
@@ -79,20 +80,27 @@ export default function Dashboard() {
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [draftKeyword, setDraftKeyword] = useState('');
-  const [appliedKeyword, setAppliedKeyword] = useState('');
+  // Applied keyword lives in `?q=` (refresh/Back/share); the input draft stays local.
+  const [appliedKeyword, setAppliedKeyword] = useQueryParam('q');
+  const [draftKeyword, setDraftKeyword] = useState(appliedKeyword);
+
+  // Keep the input in sync when the URL changes underneath us (e.g. Back).
+  useEffect(() => setDraftKeyword(appliedKeyword), [appliedKeyword]);
 
   const visibleCorporates = useMemo(
     () => filterCorporates(corporates, appliedKeyword),
     [corporates, appliedKeyword],
   );
 
-  const applySearch = useCallback(() => setAppliedKeyword(draftKeyword.trim()), [draftKeyword]);
+  const applySearch = useCallback(
+    () => setAppliedKeyword(draftKeyword.trim()),
+    [draftKeyword, setAppliedKeyword],
+  );
 
   const resetSearch = useCallback(() => {
     setDraftKeyword('');
     setAppliedKeyword('');
-  }, []);
+  }, [setAppliedKeyword]);
 
   const openCreate = useCallback(() => {
     setEditing(null);
