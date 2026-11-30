@@ -132,7 +132,7 @@ async def admin_forgot_password(
         Enumeration-safe confirmation message.
     """
     enforce_rate_limit(admin_forgot_password_limiter, request, "admin_forgot_password")
-    detail = await request_admin_password_reset(db, str(body.email))
+    detail = await request_admin_password_reset(db, str(body.email), body.redirect_to)
     return AdminForgotPasswordResponse(detail=detail)
 
 

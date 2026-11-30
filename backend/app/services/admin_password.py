@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from urllib.parse import urlparse
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +26,48 @@ RESET_CONFIRMATION = (
     "If an account exists for this email, a reset link has been sent."
 )
 
+RESET_PASSWORD_PATH = "/admin/reset-password"
+
+
+def resolve_reset_redirect(requested: str | None) -> str:
+    """Pick the post-recovery landing URL for an admin reset link.
+
+    The browser sends ``{window.location.origin}/admin/reset-password`` so the
+    link returns to the deployment the admin used (Pages preview, localhost).
+    It is honoured only when the path is exactly the reset route and the origin
+    passes the same allow-list as CORS (localhost is excluded in production).
+    Anything else falls back to ``FRONTEND_URL``.
+
+    Args:
+        requested: Client-supplied absolute URL, or None.
+
+    Returns:
+        Absolute reset URL with no query string or fragment.
+    """
+    fallback = f"{resolve_frontend_origin()}{RESET_PASSWORD_PATH}"
+    raw = (requested or "").strip()
+    if not raw:
+        return fallback
+    parsed = urlparse(raw)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username
+        or parsed.password
+        or parsed.path.rstrip("/") != RESET_PASSWORD_PATH
+        or parsed.query
+        or parsed.fragment
+    ):
+        return fallback
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    try:
+        from app.main import is_origin_allowed  # lazy: app.main imports routes
+    except Exception:  # noqa: BLE001 - partial imports in odd test setups
+        return fallback
+    if not is_origin_allowed(origin):
+        return fallback
+    return f"{origin}{RESET_PASSWORD_PATH}"
+
 
 class AdminPasswordError(Exception):
     """Domain error for admin password change / reset flows."""
@@ -35,7 +78,9 @@ class AdminPasswordError(Exception):
         self.status_code = status_code
 
 
-async def request_admin_password_reset(db: AsyncSession, email: str) -> str:
+async def request_admin_password_reset(
+    db: AsyncSession, email: str, redirect_to: str | None = None
+) -> str:
     """Send a recovery email when ``email`` belongs to an ops admin.
 
     Always returns the same confirmation string so callers cannot enumerate
@@ -45,6 +90,7 @@ async def request_admin_password_reset(db: AsyncSession, email: str) -> str:
     Args:
         db: Async database session.
         email: Submitted address (already normalized by the schema).
+        redirect_to: Browser-built reset URL; see ``resolve_reset_redirect``.
 
     Returns:
         Generic confirmation copy for the UI.
@@ -65,9 +111,9 @@ async def request_admin_password_reset(db: AsyncSession, email: str) -> str:
     if not role:
         return RESET_CONFIRMATION
 
-    redirect_to = f"{resolve_frontend_origin()}/admin/reset-password"
+    destination = resolve_reset_redirect(redirect_to)
     try:
-        action_link = generate_password_recovery_link(normalized, redirect_to)
+        action_link = generate_password_recovery_link(normalized, destination)
         await send_admin_password_reset_email(normalized, action_link)
     except (SupabaseAdminError, RuntimeError, SupabaseAuthUnavailable) as exc:
         logger.error(

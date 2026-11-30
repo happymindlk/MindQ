@@ -399,13 +399,17 @@ class LibraryService:
 
     @staticmethod
     async def rebuild_module_questions_json(
-        session: AsyncSession, template_id: UUID
+        session: AsyncSession,
+        template_id: UUID,
+        module: GlobalModule | None = None,
     ) -> list[dict[str, Any]]:
         """Rewrite global_modules.questions from active template_questions.
 
         Args:
             session: Async database session.
             template_id: global_modules.id.
+            module: Already-loaded row for ``template_id``; skips a SELECT on
+                the question save path.
 
         Returns:
             The rebuilt questions list written to the catalog row.
@@ -413,9 +417,10 @@ class LibraryService:
         Raises:
             LookupError: Template does not exist.
         """
-        module = (
-            await session.execute(select(GlobalModule).where(GlobalModule.id == template_id))
-        ).scalar_one_or_none()
+        if module is None or module.id != template_id:
+            module = (
+                await session.execute(select(GlobalModule).where(GlobalModule.id == template_id))
+            ).scalar_one_or_none()
         if not module:
             raise LookupError("Template not found")
 
@@ -926,7 +931,7 @@ class LibraryService:
         )
         session.add(row)
         await session.flush()
-        await LibraryService.rebuild_module_questions_json(session, template_id)
+        await LibraryService.rebuild_module_questions_json(session, template_id, module)
         await session.commit()
         await session.refresh(row)
         return row_to_question_out(row)
@@ -979,7 +984,7 @@ class LibraryService:
             if body.position is not None:
                 row.position = body.position
             await session.flush()
-            await LibraryService.rebuild_module_questions_json(session, template_id)
+            await LibraryService.rebuild_module_questions_json(session, template_id, module)
             await session.commit()
             await session.refresh(row)
             return row_to_question_out(row)
@@ -1024,7 +1029,7 @@ class LibraryService:
 
         row.question_payload = payload
         await session.flush()
-        await LibraryService.rebuild_module_questions_json(session, template_id)
+        await LibraryService.rebuild_module_questions_json(session, template_id, module)
         await session.commit()
         await session.refresh(row)
         return row_to_question_out(row)

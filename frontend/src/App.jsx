@@ -1,5 +1,5 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useSearchParams } from 'react-router-dom';
+import React, { useSyncExternalStore } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 
 import { AuthProvider } from './context/AuthContext.jsx';
 import { useAuth } from './context/useAuth';
@@ -37,12 +37,28 @@ import TestRunner from './pages/portal/TestRunner';
 import PublicTrack from './pages/public/PublicTrack';
 import PageLoader from './components/ui/PageLoader';
 import { RouteTitle } from './hooks/use-page-title';
+import { RESET_PASSWORD_PATH, isRecoveryPending, subscribeRecovery } from './lib/password-recovery';
 
 function AssessmentRedirect() {
   const [params] = useSearchParams();
   const code = params.get('code');
   const search = code ? `?code=${encodeURIComponent(code)}` : '';
   return <Navigate to={`/portal${search}`} replace />;
+}
+
+/**
+ * A recovery link may land on the Supabase Site URL (`/`, `/admin/login`, …)
+ * instead of `/admin/reset-password` when the redirect URL is not on the Auth
+ * allow-list. The recovery session then looks like a normal sign-in, so every
+ * other route must yield to the reset screen until the password is changed.
+ */
+function RecoveryRedirect({ children }) {
+  const location = useLocation();
+  const recovering = useSyncExternalStore(subscribeRecovery, isRecoveryPending, () => false);
+  if (location.pathname !== RESET_PASSWORD_PATH && recovering) {
+    return <Navigate to={`${RESET_PASSWORD_PATH}${location.search}`} replace />;
+  }
+  return children;
 }
 
 /**
@@ -77,6 +93,7 @@ function App() {
       <ClientSessionProvider>
       <BrowserRouter>
         <RouteTitle />
+        <RecoveryRedirect>
         <Routes>
           <Route path="/" element={<RootRedirect />} />
 
@@ -142,6 +159,7 @@ function App() {
             <Route path="test/:testId" element={<TestRunner />} />
           </Route>
         </Routes>
+        </RecoveryRedirect>
       </BrowserRouter>
       </ClientSessionProvider>
     </AuthProvider>

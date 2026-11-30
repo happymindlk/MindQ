@@ -1,6 +1,7 @@
 import { ApiError } from '../../lib/api-error';
 import { API_ORIGIN } from '../../lib/api-origin';
 import { BAD_RESPONSE_MESSAGE, requestJson } from '../../lib/api-request';
+import { RESET_PASSWORD_PATH } from '../../lib/password-recovery';
 import { supabase } from '../../lib/supabaseClient';
 
 const FORGOT_URL = `${API_ORIGIN}/api/v1/admin/auth/forgot-password`;
@@ -14,8 +15,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Request a password-reset email. Always resolves with the server confirmation
- * copy — never reveals whether the address exists.
+ * Request a password-reset email. The link returns to
+ * ``{window.location.origin}/admin/reset-password``.
+ * Always resolves with the server confirmation copy — never reveals whether the address exists.
  *
  * @param email - Admin email from the forgot-password form.
  * @returns Confirmation detail string.
@@ -26,7 +28,12 @@ export async function requestAdminPasswordReset(email: string): Promise<string> 
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      body: JSON.stringify({
+        email: email.trim().toLowerCase(),
+        // Land the recovery link back on this deployment's reset screen.
+        // The backend honours it only for allow-listed origins.
+        redirect_to: `${window.location.origin}${RESET_PASSWORD_PATH}`,
+      }),
     },
     'Could not send a reset link. Try again.',
   );
