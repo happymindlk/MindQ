@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo } from 'react';
-import { Copy, KeyRound, Link2, MailPlus } from 'lucide-react';
+import { CalendarClock, Copy, KeyRound, Link2, MailPlus } from 'lucide-react';
 import { useToast } from '../../components/ui/useToast';
+import { formatDeadlineTimestamp } from '../../lib/format-deadline';
 import { buildInvitationTemplate } from './invitation-template';
 
 async function writeClipboard(text) {
@@ -30,6 +31,8 @@ export default function CandidateShareBanner({ pkg, companyName }) {
     [pkg.candidate_path],
   );
 
+  const deadline = useMemo(() => formatDeadlineTimestamp(pkg.close_time), [pkg.close_time]);
+
   const copy = useCallback(
     async (text, title) => {
       try {
@@ -44,7 +47,7 @@ export default function CandidateShareBanner({ pkg, companyName }) {
 
   return (
     <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-      <dl className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-6">
+      <dl className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-6">
         <div className="min-w-0">
           <dt className="flex items-center gap-1.5 text-2xs uppercase tracking-wider text-muted">
             <Link2 className="h-3 w-3" aria-hidden="true" />
@@ -62,6 +65,13 @@ export default function CandidateShareBanner({ pkg, companyName }) {
           <dd className="mt-0.5 font-mono text-sm font-semibold tracking-widest text-foreground tabular-nums">
             {pkg.access_code}
           </dd>
+        </div>
+        <div>
+          <dt className="flex items-center gap-1.5 text-2xs uppercase tracking-wider text-muted">
+            <CalendarClock className="h-3 w-3" aria-hidden="true" />
+            Deadline
+          </dt>
+          <dd className="mt-0.5 text-xs font-medium text-foreground tabular-nums">{deadline}</dd>
         </div>
       </dl>
       <div className="flex shrink-0 flex-wrap gap-2">

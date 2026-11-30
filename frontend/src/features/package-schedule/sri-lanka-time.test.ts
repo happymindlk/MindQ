@@ -32,6 +32,13 @@ describe('sri-lanka-time', () => {
     expect(toSriLankaInputValue('not-a-date')).toBe('');
   });
 
+  it('treats offset-less timestamps as UTC rather than device-local time', () => {
+    expect(formatSriLankaDateTime('2026-10-15T11:30:00')).toBe('15 Oct 2026, 5:00 PM');
+    expect(formatSriLankaDateTime('2026-10-15 11:30')).toBe('15 Oct 2026, 5:00 PM');
+    expect(toSriLankaInputValue('2026-10-15T11:30:00.000000')).toBe('2026-10-15T17:00');
+    expect(formatSriLankaDateTime('2026-10-15T17:00:00+05:30')).toBe('15 Oct 2026, 5:00 PM');
+  });
+
   it('formats midday, midnight and afternoon in 12-hour clock', () => {
     expect(formatSriLankaDateTime('2026-10-15T11:30:00Z')).toBe('15 Oct 2026, 5:00 PM');
     expect(formatSriLankaDateTime('2026-10-14T18:30:00Z')).toBe('15 Oct 2026, 12:00 AM');

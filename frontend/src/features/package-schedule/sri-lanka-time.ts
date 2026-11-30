@@ -10,13 +10,24 @@ export const SRI_LANKA_ZONE_LABEL = 'Sri Lanka Time - GMT+5:30';
 
 const OFFSET_MS = SRI_LANKA_OFFSET_MINUTES * 60_000;
 const INPUT_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+/** ISO date-time with no `Z` / `±HH:MM` suffix (e.g. a naive backend timestamp). */
+const NAIVE_DATETIME_PATTERN = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
+/**
+ * Parse a stored instant. Offset-less date-times are read as UTC (matching the
+ * backend invite email), not as the viewer's device-local time, so the
+ * rendered Sri Lanka deadline is identical on every device.
+ */
 function parseInstant(iso: string | null | undefined): Date | null {
   if (!iso) return null;
-  const date = new Date(iso);
+  const trimmed = String(iso).trim();
+  const normalized = NAIVE_DATETIME_PATTERN.test(trimmed)
+    ? `${trimmed.replace(' ', 'T')}Z`
+    : trimmed;
+  const date = new Date(normalized);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 

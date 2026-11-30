@@ -3,6 +3,9 @@ import {
   formatSriLankaDateTime,
 } from '../features/package-schedule/sri-lanka-time';
 
+/** Copy shown wherever a package has no close time configured. */
+export const NO_DEADLINE_LABEL = 'No fixed deadline';
+
 /**
  * Format a package close time for invitation copy (matches SES invite email).
  *
@@ -14,9 +17,19 @@ import {
  *   or ``No fixed deadline``.
  */
 export function formatDeadlineTimestamp(closeTime) {
-  if (closeTime == null || closeTime === '') return 'No fixed deadline';
-  const iso = closeTime instanceof Date ? closeTime.toISOString() : closeTime;
+  if (closeTime == null || closeTime === '') return NO_DEADLINE_LABEL;
+  let iso = closeTime;
+  if (closeTime instanceof Date) {
+    // toISOString() throws RangeError on an Invalid Date.
+    if (Number.isNaN(closeTime.getTime())) return NO_DEADLINE_LABEL;
+    iso = closeTime.toISOString();
+  }
   const formatted = formatSriLankaDateTime(iso);
-  if (!formatted) return 'No fixed deadline';
+  if (!formatted) return NO_DEADLINE_LABEL;
   return `${formatted} (${SRI_LANKA_ZONE_LABEL})`;
+}
+
+/** True when `closeTime` resolves to a real deadline instant. */
+export function hasDeadline(closeTime) {
+  return formatDeadlineTimestamp(closeTime) !== NO_DEADLINE_LABEL;
 }

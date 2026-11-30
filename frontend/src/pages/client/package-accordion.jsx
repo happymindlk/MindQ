@@ -31,7 +31,7 @@ function PackageAccordion({ pkg, open, onToggle, companyName }) {
             {formatPackageLabel(pkg.title)}
           </p>
           <p className="truncate text-xs text-muted">{pkg.target_role || 'No target role'}</p>
-          <DeadlineLabel closeTime={pkg.close_time} className="mt-1" />
+          <DeadlineLabel closeTime={pkg.close_time} className="mt-1" showWhenUnset />
         </div>
         <div className="flex shrink-0 items-center gap-3">
           <div
