@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Integer, String, DateTime, ForeignKey, Uuid
+from sqlalchemy import Integer, String, DateTime, ForeignKey, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 
@@ -17,7 +17,7 @@ class Candidate(Base):
     )
     first_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
     access_code: Mapped[str] = mapped_column(String(36), nullable=False)
     logged_in_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
     terms_accepted_at: Mapped[datetime | None] = mapped_column(
@@ -40,6 +40,10 @@ class Candidate(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+    # Maintained by the candidates_set_updated_at trigger (DB clock).
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, server_default=func.now()
     )
 
     # Active uniqueness: partial unique index uq_candidates_package_lower_email_active

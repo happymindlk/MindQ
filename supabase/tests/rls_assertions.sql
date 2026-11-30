@@ -98,14 +98,18 @@ values (
   'q1',
   '{"answer": "4"}'::jsonb
 );
-insert into public.candidate_progress (id, corporate_id, candidate_id, assessment_id, status, score)
+-- COMPLETED rows must carry started_at/completed_at (status/time CHECKs).
+insert into public.candidate_progress
+  (id, corporate_id, candidate_id, assessment_id, status, score, started_at, completed_at)
 values (
   'eeeeeeee-0000-0000-0000-000000000005',
   '22222222-2222-2222-2222-222222222222',
   'dddddddd-0000-0000-0000-000000000004',
   'cccccccc-0000-0000-0000-000000000003',
   'COMPLETED',
-  42.00
+  42.00,
+  now() - interval '10 minutes',
+  now()
 );
 reset role;
 
@@ -327,6 +331,61 @@ begin
   if (select count(*) from public.global_modules) < 6 then
     raise exception 'Ops SELECT: expected seeded global modules, got %',
       (select count(*) from public.global_modules);
+  end if;
+end $$;
+reset role;
+
+-- 10) candidate_sessions / candidate_session_logs: tenant-scoped reads,
+--     no writes for authenticated, ops sees every tenant.
+set role service_role;
+insert into public.candidates (id, corporate_id, package_id, full_name, email, access_code)
+values ('dddddddd-0000-0000-0000-000000000010', '33333333-3333-3333-3333-333333333333',
+        'bbbbbbbb-0000-0000-0000-000000000002', 'Beta Candidate', 'b@beta.test', 'HM-BBBBBB-2');
+insert into public.candidate_sessions (corporate_id, candidate_id, expires_at, device_type)
+values
+  ('22222222-2222-2222-2222-222222222222', 'dddddddd-0000-0000-0000-000000000004', now() + interval '4 hours', 'desktop'),
+  ('33333333-3333-3333-3333-333333333333', 'dddddddd-0000-0000-0000-000000000010', now() + interval '4 hours', 'mobile');
+insert into public.candidate_session_logs (corporate_id, candidate_id, event_type)
+values
+  ('22222222-2222-2222-2222-222222222222', 'dddddddd-0000-0000-0000-000000000004', 'LOGIN'),
+  ('33333333-3333-3333-3333-333333333333', 'dddddddd-0000-0000-0000-000000000010', 'CONCURRENT_LOGIN_BLOCKED');
+reset role;
+
+set role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"11111111-1111-1111-1111-111111111111","app_metadata":{"corporate_id":"22222222-2222-2222-2222-222222222222"}}',
+  false
+);
+do $$
+begin
+  if (select count(*) from public.candidate_sessions) <> 1 then
+    raise exception 'HR SELECT candidate_sessions: expected 1 own-tenant row, got %',
+      (select count(*) from public.candidate_sessions);
+  end if;
+  if (select count(*) from public.candidate_session_logs) <> 1 then
+    raise exception 'HR SELECT candidate_session_logs: expected 1 own-tenant row, got %',
+      (select count(*) from public.candidate_session_logs);
+  end if;
+  begin
+    update public.candidate_sessions set session_status = 'REVOKED', logout_reason = 'ADMIN_RESET', logged_out_at = now();
+    raise exception 'HR UPDATE on candidate_sessions unexpectedly succeeded';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
+set role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"11111111-1111-1111-1111-111111111111","app_metadata":{"corporate_id":"22222222-2222-2222-2222-222222222222","corporate_role":"admin"}}',
+  false
+);
+do $$
+begin
+  if (select count(*) from public.candidate_sessions) < 2 then
+    raise exception 'Ops SELECT candidate_sessions: expected all tenants, got %',
+      (select count(*) from public.candidate_sessions);
   end if;
 end $$;
 reset role;

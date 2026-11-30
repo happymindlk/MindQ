@@ -109,6 +109,11 @@ _ACCESS_CODE = Annotated[
 ]
 
 
+def _normalize_email(value: str) -> str:
+    """Canonical stored form: trimmed, lower-case (matches the DB CHECK)."""
+    return str(value).strip().lower()
+
+
 class CandidateAuthOtpSendRequest(BaseModel):
     """Ask for a one-time code for the submitted access code + identity."""
 
@@ -119,6 +124,8 @@ class CandidateAuthOtpSendRequest(BaseModel):
     first_name: _NAME
     full_name: _FULL_NAME
     terms_accepted: Literal[True]
+
+    _lower_email = field_validator("email")(_normalize_email)
 
 
 class CandidateOtpChallengeResponse(BaseModel):
@@ -133,6 +140,8 @@ class CandidateOtpChallengeResponse(BaseModel):
 class CandidateAuthOtpVerifyRequest(BaseModel):
     """Candidate OTP verification payload; success returns a candidate session."""
 
+    model_config = ConfigDict(extra="forbid")
+
     first_name: _NAME
     full_name: _FULL_NAME
     email: EmailStr
@@ -140,6 +149,8 @@ class CandidateAuthOtpVerifyRequest(BaseModel):
     temp_token: Annotated[str, StringConstraints(strip_whitespace=True, min_length=20, max_length=4096)]
     otp_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=6, max_length=6, pattern=r"^\d{6}$")]
     terms_accepted: Literal[True]
+
+    _lower_email = field_validator("email")(_normalize_email)
 
 
 class CandidateResponse(CandidateBase):

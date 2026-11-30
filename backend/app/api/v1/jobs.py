@@ -64,19 +64,28 @@ async def nudge_candidates_due(
 
     nudged = 0
     skipped = 0
-    totals = await assessment_counts(db, [p.id for p in packages])
-    for pkg in packages:
-        total = totals.get(pkg.id, 0)
-        candidates = (
+    package_ids = [p.id for p in packages]
+    totals = await assessment_counts(db, package_ids)
+    # One candidate query + one progress query for every package (was N+1).
+    all_candidates = (
+        (
             await db.execute(
                 select(Candidate).where(
-                    Candidate.package_id == pkg.id,
+                    Candidate.package_id.in_(package_ids),
                     Candidate.deleted_at.is_(None),
                 )
             )
         ).scalars().all()
-        summaries = await progress_summaries(db, [c.id for c in candidates])
-        for cand in candidates:
+        if package_ids
+        else []
+    )
+    by_package: dict = {}
+    for cand in all_candidates:
+        by_package.setdefault(cand.package_id, []).append(cand)
+    summaries = await progress_summaries(db, [c.id for c in all_candidates])
+    for pkg in packages:
+        total = totals.get(pkg.id, 0)
+        for cand in by_package.get(pkg.id, []):
             completed = summaries.get(cand.id, ProgressSummary()).completed
             if total > 0 and completed >= total:
                 skipped += 1

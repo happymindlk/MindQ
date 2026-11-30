@@ -28,10 +28,8 @@ from app.services.candidate_otp import (
     verify_candidate_challenge,
 )
 from app.services.candidate_service import CandidateService
-from app.services.candidate_session_lock import (
-    claim_device_session,
-    enforce_device_login,
-)
+from app.services.candidate_session_lock import claim_device_session
+from app.services.candidate_sessions import ConcurrentSessionError, open_session
 from app.services.session_log import LOGIN, device_headers, record_session_event
 
 logger = logging.getLogger("app.candidate_auth")
@@ -139,16 +137,23 @@ async def verify_candidate_otp(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     device_id, _browser = device_headers(request)
-    enforce_device_login(candidate, device_id)
+    # Strict single-device rule: refuses (and audits) a second device while
+    # the current session is live; otherwise supersedes the stale session.
+    try:
+        portal_session = await open_session(db, candidate, request)
+    except ConcurrentSessionError as exc:
+        raise HTTPException(status_code=409, detail=exc.detail) from exc
     claim_device_session(candidate, device_id)
     await db.commit()
     await db.refresh(candidate)
-    candidate.token = issue_candidate_token(candidate)
+    candidate.token = issue_candidate_token(candidate, portal_session.id)
     await record_session_event(
         db,
         corporate_id=candidate.corporate_id,
         candidate_id=candidate.id,
         event_type=LOGIN,
+        occurred_at=portal_session.logged_in_at,
+        session_id=portal_session.id,
         request=request,
         commit=True,
     )

@@ -252,6 +252,7 @@ function CandidateLogin({ initialAccessCode }) {
                 onChange={(e) => login.updateField('email', e.target.value)}
                 autoComplete="email"
                 inputMode="email"
+                maxLength={320}
                 disabled={loading}
                 required
               />

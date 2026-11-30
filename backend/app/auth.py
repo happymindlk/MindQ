@@ -26,14 +26,33 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.config import settings
 from app.database import get_db
 from app.models.candidate import Candidate
+from app.models.candidate_session import SESSION_ACTIVE
 from app.services.candidate_service import CandidateService
+from app.services.candidate_sessions import (
+    get_session_state,
+    normalize_device_id,
+    touch_session_throttled,
+)
 
 CANDIDATE_AUDIENCE = "happy-mind-candidate"
 CLIENT_AUDIENCE = "mindq-client"
 CLIENT_ROLE = "client_hr"
 
 
-def issue_candidate_token(candidate: Candidate) -> str:
+SESSION_ENDED_DETAIL = "Session ended"
+
+
+def issue_candidate_token(candidate: Candidate, session_id: UUID | None = None) -> str:
+    """Mint a candidate portal JWT.
+
+    Args:
+        candidate: Authenticated candidate.
+        session_id: ``candidate_sessions.id`` bound as the ``sid`` claim; the
+            session must stay ACTIVE for the token to be accepted.
+
+    Returns:
+        Encoded HS256 token.
+    """
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(candidate.id),
@@ -44,6 +63,8 @@ def issue_candidate_token(candidate: Candidate) -> str:
         "iat": now,
         "exp": now + timedelta(minutes=settings.CANDIDATE_TOKEN_TTL_MINUTES),
     }
+    if session_id is not None:
+        payload["sid"] = str(session_id)
     return jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
 
 
@@ -79,8 +100,28 @@ def candidate_id_from_authorization(authorization: str | None) -> UUID | None:
         return None
 
 
+def candidate_session_id_from_authorization(authorization: str | None) -> UUID | None:
+    """Verified ``sid`` claim from a candidate bearer token, or None.
+
+    Never raises; call only after ``get_current_candidate`` has authenticated
+    the same header.
+    """
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        payload = jwt.decode(
+            token, settings.SECRET_KEY, algorithms=["HS256"], audience=CANDIDATE_AUDIENCE
+        )
+        raw = payload.get("sid")
+        return UUID(str(raw)) if raw else None
+    except (jwt.PyJWTError, ValueError, TypeError):
+        return None
+
+
 async def get_current_candidate(
     authorization: str | None = Header(None),
+    x_device_id: str | None = Header(None),
     db: AsyncSession = Depends(get_db),
 ) -> Candidate:
     token = _bearer(authorization)
@@ -96,11 +137,46 @@ async def get_current_candidate(
         candidate_id = UUID(payload["sub"])
     except (KeyError, ValueError):
         raise HTTPException(status_code=401, detail="Invalid token subject")
+    session_id = _token_session_id(payload)
     candidate = await CandidateService.get_candidate(db, candidate_id)
     if not candidate:
         raise HTTPException(status_code=401, detail="Candidate not found")
+    if session_id is not None:
+        await _enforce_active_session(db, session_id, candidate_id, x_device_id)
     await touch_last_seen_throttled(db, candidate)
+    if session_id is not None:
+        await touch_session_throttled(db, session_id)
     return candidate
+
+
+def _token_session_id(payload: dict[str, Any]) -> UUID | None:
+    """``sid`` claim as a UUID. Tokens minted before sessions existed have none."""
+    raw = payload.get("sid")
+    if raw is None:
+        return None
+    try:
+        return UUID(str(raw))
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Invalid token session")
+
+
+async def _enforce_active_session(
+    db: AsyncSession, session_id: UUID, candidate_id: UUID, x_device_id: str | None
+) -> None:
+    """Reject tokens whose session ended or whose bound device differs.
+
+    Raises:
+        HTTPException: 401 ``Session ended``.
+    """
+    state = await get_session_state(db, session_id)
+    if state is None:
+        raise HTTPException(status_code=401, detail=SESSION_ENDED_DETAIL)
+    owner_id, status, bound_device = state
+    if owner_id != candidate_id or status != SESSION_ACTIVE:
+        raise HTTPException(status_code=401, detail=SESSION_ENDED_DETAIL)
+    bound = normalize_device_id(bound_device)
+    if bound and normalize_device_id(x_device_id) != bound:
+        raise HTTPException(status_code=401, detail=SESSION_ENDED_DETAIL)
 
 
 # P2-06: autosave fires many authenticated requests per minute; stamping

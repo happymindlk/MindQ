@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -17,6 +17,7 @@ from app.security import (
 )
 from app.services.admin_otp import locked_message
 from app.services.candidate_otp import CandidateOtpError
+from tests.session_fakes import install_fake_sessions
 
 LOGIN_URL = "/api/v1/candidates/auth/otp/verify"
 REQUEST_URL = "/api/v1/candidates/auth/otp/send"
@@ -105,7 +106,8 @@ def _isolate(monkeypatch):
 
     monkeypatch.setattr("app.api.v1.candidate_auth.CandidateService.login", fake_login)
     monkeypatch.setattr("app.api.v1.candidate_auth.verify_candidate_challenge", fake_verify)
-    yield {"login": calls, "verify": verify_calls}
+    sessions = install_fake_sessions(monkeypatch)
+    yield {"login": calls, "verify": verify_calls, "sessions": sessions}
     app.dependency_overrides.pop(get_db, None)
     for limiter in (
         login_limiter,
@@ -157,6 +159,11 @@ async def test_verified_code_issues_candidate_token(async_client, _isolate):
     assert len(_isolate["login"]) == 1
     assert _isolate["verify"][0]["otp_code"] == "123456"
     assert _isolate["login"][0].terms_accepted is True
+    # The token is bound to the new server-side session.
+    import jwt as _jwt
+
+    claims = _jwt.decode(body["token"], options={"verify_signature": False})
+    assert UUID(claims["sid"]) in _isolate["sessions"].rows
 
 
 @pytest.mark.asyncio

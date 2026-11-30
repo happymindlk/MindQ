@@ -6,8 +6,19 @@ from app.database import get_db, retry_on_deadlock
 from app.auth import get_current_hr_user, HRUserContext, is_ops_role
 from starlette.concurrency import run_in_threadpool
 from app.jobs.enqueue import enqueue_nudge_email, enqueue_purge_candidate_report_files
-from app.schemas.session_log import CandidateSessionLogItem, CandidateSessionLogListResponse
+from app.schemas.session_log import (
+    CandidateSessionItem,
+    CandidateSessionListResponse,
+    CandidateSessionLogItem,
+    CandidateSessionLogListResponse,
+)
+from app.models.candidate_session import REASON_ADMIN_RESET, SESSION_REVOKED
 from app.services.candidate_service import CandidateService
+from app.services.candidate_sessions import (
+    SESSION_LIST_MAX_LIMIT,
+    close_all_for_candidate,
+    list_sessions_for_candidate,
+)
 from app.services.package_service import PackageService
 from app.services.session_log import SESSION_LOG_MAX_LIMIT, list_session_logs_for_candidate
 from app.services import storage as storage_service
@@ -45,6 +56,40 @@ async def get_candidate_session_logs(
     rows = await list_session_logs_for_candidate(db, candidate_id, limit=limit, offset=offset)
     return CandidateSessionLogListResponse(
         items=[CandidateSessionLogItem.model_validate(row) for row in rows]
+    )
+
+
+@router.get("/{candidate_id}/sessions", response_model=CandidateSessionListResponse)
+async def get_candidate_sessions(
+    candidate_id: UUID,
+    hr: HRUserContext = Depends(get_current_hr_user),
+    db: AsyncSession = Depends(get_db),
+    limit: int = Query(100, ge=1, le=SESSION_LIST_MAX_LIMIT),
+    offset: int = Query(0, ge=0),
+):
+    """Return newest-first portal sessions (login / last seen / logout, device).
+
+    Ops may read any tenant; HR is limited to their own corporate.
+
+    Args:
+        candidate_id: ``candidates.id``.
+        hr: Authenticated HR or ops user.
+        db: Async database session.
+        limit: Page size.
+        offset: Rows to skip.
+
+    Returns:
+        Session items with UTC timestamps and parsed device telemetry.
+    """
+    candidate = await CandidateService.get_candidate(db, candidate_id)
+    if not candidate:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    if not is_ops_role(hr.role) and candidate.corporate_id != hr.corporate_id:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+
+    rows = await list_sessions_for_candidate(db, candidate_id, limit=limit, offset=offset)
+    return CandidateSessionListResponse(
+        items=[CandidateSessionItem.model_validate(row) for row in rows]
     )
 
 
@@ -106,6 +151,13 @@ async def reset_candidate_assessment(
     await retry_on_deadlock(
         lambda: CandidateService.reset_assessment(db, candidate), session=db
     )
+    # A reset is the HR escape hatch for the strict single-device lock: end
+    # every live portal session (their tokens now get 401 "Session ended").
+    await close_all_for_candidate(
+        db, candidate.id, status=SESSION_REVOKED, reason=REASON_ADMIN_RESET
+    )
+    candidate.active_device_id = None
+    await db.commit()
     # boto3 is synchronous: run it in a worker thread so a slow bucket
     # cannot stall every candidate autosave on this worker (P1-11).
     await run_in_threadpool(

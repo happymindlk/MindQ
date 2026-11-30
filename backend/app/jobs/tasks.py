@@ -298,6 +298,23 @@ async def task_sweep_expired_assessments(ctx: dict[str, Any]) -> int:
     return await ensure_expired_assessments_finalized()
 
 
+async def task_sweep_stale_sessions(ctx: dict[str, Any]) -> dict[str, int]:
+    """Close candidate portal sessions that expired or went idle (90 min).
+
+    Args:
+        ctx: ARQ worker context.
+
+    Returns:
+        ``{"expired": n, "abandoned": m}``.
+    """
+    del ctx
+    from app.database import SessionLocal
+    from app.services.candidate_sessions import sweep_stale_sessions
+
+    async with SessionLocal() as db:
+        return await sweep_stale_sessions(db)
+
+
 async def task_reconcile_unscored(ctx: dict[str, Any]) -> int:
     """Re-queue scoring for COMPLETED attempts that have no ``score_details``.
 
@@ -417,6 +434,7 @@ TASK_FUNCTIONS = (
     # Redis job arguments (P2-04).
     task_finalize_expired_assessment,
     task_sweep_expired_assessments,
+    task_sweep_stale_sessions,
     task_reconcile_unscored,
     func(task_purge_candidate_report_files, max_tries=PURGE_MAX_TRIES),
 )

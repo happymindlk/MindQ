@@ -11,6 +11,7 @@ from .candidate_response import CandidateResponse
 from .candidate_evaluation import CandidateEvaluation
 from .candidate_report import CandidateReport
 from .support_ticket import SupportTicket
+from .candidate_session import CandidateSession
 from .candidate_session_log import CandidateSessionLog
 from .global_module import GlobalModule
 from .package_module import PackageModule
@@ -32,6 +33,7 @@ __all__ = [
     "CandidateEvaluation",
     "CandidateReport",
     "SupportTicket",
+    "CandidateSession",
     "CandidateSessionLog",
     "GlobalModule",
     "PackageModule",
