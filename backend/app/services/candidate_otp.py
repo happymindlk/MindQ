@@ -33,7 +33,13 @@ from app.services.admin_otp import (
     send_block_reason,
 )
 from app.services.candidate_service import CandidateService
+from fastapi import HTTPException
+
 from app.services.candidate_session_lock import enforce_device_login
+from app.services.candidate_sessions import (
+    CONCURRENT_SESSION_DETAIL,
+    login_would_be_blocked,
+)
 from app.services.email import send_candidate_otp_email
 
 logger = logging.getLogger("app.candidate_otp")
@@ -301,6 +307,10 @@ async def request_candidate_otp(
     existing = await _find_existing_login_candidate(db, code_value, normalized_email)
     if existing is not None:
         enforce_device_login(existing, device_id)
+        # R1: do not email a code that verify would refuse (assessment live
+        # on another device).
+        if await login_would_be_blocked(db, existing.id, device_id):
+            raise HTTPException(status_code=409, detail=CONCURRENT_SESSION_DETAIL)
 
     now = datetime.now(timezone.utc)
     # Serialize the send-cap check + insert per email, as in admin OTP.

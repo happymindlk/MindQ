@@ -14,6 +14,7 @@ from app.jobs.tasks import (
     TASK_FUNCTIONS,
     task_reconcile_unscored,
     task_sweep_expired_assessments,
+    task_sweep_stale_sessions,
 )
 from app.observability import configure_logging
 from app.sentry_init import init_sentry
@@ -68,6 +69,13 @@ class WorkerSettings:
             task_reconcile_unscored,
             minute=set(range(0, 60, 5)),
             second=15,
+            run_at_startup=True,
+        ),
+        # Close portal sessions past TTL (EXPIRED) or idle 90 min (ABANDONED).
+        cron(
+            task_sweep_stale_sessions,
+            minute=set(range(0, 60, 5)),
+            second=45,
             run_at_startup=True,
         ),
     ]

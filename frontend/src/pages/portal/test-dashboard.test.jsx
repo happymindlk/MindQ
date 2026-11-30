@@ -71,6 +71,23 @@ beforeEach(() => {
   vi.mocked(api.candidate.getDashboard).mockReset();
 });
 
+describe('TestDashboard ended session', () => {
+  it.each(['Session ended', 'Invalid or expired token'])(
+    'clears the token and returns to login on 401 "%s"',
+    async (detail) => {
+      localStorage.setItem('candidateToken', 'tok');
+      localStorage.setItem('candidateAccessCode', 'HM-1');
+      const err = Object.assign(new Error(detail), { status: 401 });
+      vi.mocked(api.candidate.getDashboard).mockRejectedValue(err);
+      renderDashboard();
+      await waitFor(() =>
+        expect(navigate).toHaveBeenCalledWith('/portal?code=HM-1', { replace: true }),
+      );
+      expect(localStorage.getItem('candidateToken')).toBeNull();
+    },
+  );
+});
+
 describe('TestDashboard deadline', () => {
   it('shows the deadline in Sri Lanka time while open', async () => {
     vi.mocked(api.candidate.getDashboard).mockResolvedValue({

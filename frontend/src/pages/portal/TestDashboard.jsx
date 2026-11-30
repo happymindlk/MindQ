@@ -26,8 +26,13 @@ import { cachedQuery, candidateTestKey } from '../../lib/query-cache';
 
 const TEST_PREFETCH_STALE_MS = 60000;
 
+/**
+ * 401 details that mean "sign in again": an expired JWT, or a server-ended
+ * portal session (logged out, superseded, revoked by HR reset, or used from a
+ * different device).
+ */
 function isExpiredCandidateTokenError(message) {
-  return typeof message === 'string' && /invalid or expired token/i.test(message);
+  return typeof message === 'string' && /invalid or expired token|session ended/i.test(message);
 }
 
 export default function TestDashboard() {

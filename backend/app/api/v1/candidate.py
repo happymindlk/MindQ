@@ -25,8 +25,10 @@ from app.services.runner_payload import (
     strict_deadline,
     write_remaining_seconds,
 )
-from app.services.session_log import MODULE_START, record_session_event
-from app.auth import get_current_candidate
+from app.services.session_log import LOGOUT, MODULE_START, record_session_event
+from app.auth import candidate_session_id_from_authorization, get_current_candidate
+from app.models.candidate_session import REASON_USER_LOGOUT, SESSION_LOGGED_OUT
+from app.services.candidate_sessions import close_session
 from app.services.candidate_session_lock import clear_device_session
 from app.exceptions import (
     AssessmentAlreadySubmittedError,
@@ -71,21 +73,50 @@ def _raise_integrity(exc: Exception) -> NoReturn:
 
 @router.post("/logout")
 async def logout_candidate(
+    request: Request,
     candidate: Candidate = Depends(get_current_candidate),
     db: AsyncSession = Depends(get_db),
 ):
-    """Release the single-device portal lock so another device can sign in.
+    """End the portal session (LOGGED_OUT / USER_LOGOUT) and release the device lock.
+
+    The logout instant is DB ``now()``; a LOGOUT audit row records the
+    session length. Tokens minted before sessions existed (no ``sid``) just
+    release the lock.
 
     Args:
+        request: Incoming request (bearer token, device headers).
         candidate: Authenticated candidate from the bearer token.
         db: Async database session.
 
     Returns:
         Empty success payload.
     """
+    session_id = candidate_session_id_from_authorization(request.headers.get("Authorization"))
+    if session_id is not None:
+        ended = await close_session(
+            db, session_id, status=SESSION_LOGGED_OUT, reason=REASON_USER_LOGOUT
+        )
+        if ended is not None and ended.candidate_id == candidate.id:
+            await record_session_event(
+                db,
+                corporate_id=candidate.corporate_id,
+                candidate_id=candidate.id,
+                event_type=LOGOUT,
+                occurred_at=ended.logged_out_at,
+                duration_seconds=_session_seconds(ended.logged_in_at, ended.logged_out_at),
+                session_id=ended.id,
+                request=request,
+            )
     clear_device_session(candidate)
     await db.commit()
     return {"ok": True}
+
+
+def _session_seconds(start, end) -> int | None:
+    """Whole seconds between two aware datetimes (never negative)."""
+    if start is None or end is None:
+        return None
+    return max(0, int((end - start).total_seconds()))
 
 
 @router.get("/dashboard")

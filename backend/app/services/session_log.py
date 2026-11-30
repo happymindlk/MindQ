@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.candidate_session_log import CandidateSessionLog
 from app.security import client_ip
+from app.services.user_agent import UserAgentInfo, resolve_user_agent
 
 logger = logging.getLogger("app.session_log")
 
@@ -20,6 +21,9 @@ LOGIN = "LOGIN"
 MODULE_START = "MODULE_START"
 MODULE_COMPLETE = "MODULE_COMPLETE"
 MODULE_TIMEOUT = "MODULE_TIMEOUT"
+LOGOUT = "LOGOUT"
+SESSION_END = "SESSION_END"
+CONCURRENT_LOGIN_BLOCKED = "CONCURRENT_LOGIN_BLOCKED"
 
 
 def hash_client_ip(request: Request | None) -> str | None:
@@ -71,6 +75,8 @@ async def record_session_event(
     browser: str | None = None,
     ip_hash: str | None = None,
     request: Request | None = None,
+    session_id: UUID | None = None,
+    user_agent: UserAgentInfo | None = None,
     commit: bool = False,
 ) -> CandidateSessionLog:
     """Insert one ``candidate_session_logs`` row.
@@ -79,7 +85,7 @@ async def record_session_event(
         session: Open async SQLAlchemy session.
         corporate_id: Tenant id.
         candidate_id: Candidate id.
-        event_type: One of LOGIN / MODULE_START / MODULE_COMPLETE / MODULE_TIMEOUT.
+        event_type: One of the event constants in this module.
         assessment_id: Optional module id.
         assessment_name: Optional module title snapshot.
         duration_seconds: Optional elapsed seconds for complete/timeout.
@@ -87,13 +93,16 @@ async def record_session_event(
         device_id: Explicit device id; falls back to ``X-Device-Id``.
         browser: Explicit browser string; falls back to ``X-Browser-Info``.
         ip_hash: Explicit IP hash; falls back to hashing ``client_ip``.
-        request: Optional request for header/IP fallbacks.
+        request: Optional request for header/IP/User-Agent fallbacks.
+        session_id: Owning ``candidate_sessions.id``, when known.
+        user_agent: Pre-parsed UA; parsed from ``request`` when omitted.
         commit: When True, commit immediately (otherwise caller owns the txn).
 
     Returns:
         The unsaved/saved ``CandidateSessionLog`` instance.
     """
     hdr_device, hdr_browser = device_headers(request)
+    ua = user_agent if user_agent is not None else resolve_user_agent(request)
     row = CandidateSessionLog(
         corporate_id=corporate_id,
         candidate_id=candidate_id,
@@ -104,6 +113,8 @@ async def record_session_event(
         device_id=device_id or hdr_device,
         browser=browser or hdr_browser,
         ip_hash=ip_hash if ip_hash is not None else hash_client_ip(request),
+        session_id=session_id,
+        **ua.as_columns(),
     )
     if occurred_at is not None:
         row.occurred_at = occurred_at
