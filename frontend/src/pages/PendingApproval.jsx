@@ -9,6 +9,7 @@ import { isOpsRole } from '../lib/auth-role';
 import { supabase } from '../lib/supabaseClient';
 import { API_ORIGIN as API_BASE } from '../lib/api-origin';
 import { friendlyErrorMessage } from '../lib/friendly-error';
+import PageLoader from '../components/ui/PageLoader';
 
 function requestKey(userId) {
   return `beta-access-requested:${userId}`;
@@ -42,11 +43,7 @@ export default function PendingApproval() {
   const email = useMemo(() => user?.email || session?.user?.email || '', [user, session]);
 
   if (loading && !isChecking) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-canvas text-muted">
-        Loading...
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (!session) {

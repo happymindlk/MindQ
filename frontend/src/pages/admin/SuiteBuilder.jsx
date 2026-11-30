@@ -118,8 +118,9 @@ function CompanySelect({ corporates, value, disabled, onChange }) {
                     onChange(c.id);
                     setOpen(false);
                   }}
+                  title={c.name}
                 >
-                  {c.name}
+                  <span className="block truncate">{c.name}</span>
                 </button>
               </li>
             ))

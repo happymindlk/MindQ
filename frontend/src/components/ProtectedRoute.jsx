@@ -2,6 +2,7 @@ import React from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import SessionLockModal from './session-lock-modal';
+import PageLoader from './ui/PageLoader';
 
 /**
  * Gates the internal ops portal on a Supabase session with an ops role.
@@ -38,11 +39,7 @@ export default function ProtectedRoute({ children }) {
   // Only block the tree on the cold boot (no session yet). Background auth
   // events must not unmount child routes — that wipes drawers / form state.
   if (loading && !session) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-canvas text-muted">
-        Loading...
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (!session) {

@@ -46,7 +46,9 @@ function CandidateTable({ candidates }) {
             const ready = isReportReady(c);
             return (
               <tr key={c.candidate_id} className="transition-colors hover:bg-surface-raised/60">
-                <td className="px-4 py-2.5 font-medium text-foreground">{c.name}</td>
+                <td className="max-w-[14rem] truncate px-4 py-2.5 font-medium text-foreground" title={c.name}>
+                  {c.name}
+                </td>
                 <td className="max-w-[16rem] truncate px-4 py-2.5 text-muted" title={c.email}>
                   {c.email}
                 </td>

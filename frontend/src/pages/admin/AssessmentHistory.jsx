@@ -389,7 +389,23 @@ export default function AssessmentHistory() {
       {loadingCompanies && <SkeletonRows rows={6} />}
 
       {!loadingCompanies && filteredCompanies.length === 0 && (
-        <EmptyState icon={Building2} title="No companies" />
+        q ? (
+          <EmptyState
+            icon={Building2}
+            title={`No results for "${search.trim()}"`}
+            description="No company, suite, or candidate matches this search. Check the spelling or try a shorter term."
+            actionLabel="Clear search"
+            onAction={() => setSearch('')}
+          />
+        ) : (
+          <EmptyState
+            icon={Building2}
+            title="No companies yet"
+            description="Companies appear here once a corporate account is created from the dashboard."
+            actionLabel="Go to dashboard"
+            onAction={() => navigate('/admin/dashboard')}
+          />
+        )
       )}
 
       {!loadingCompanies && filteredCompanies.length > 0 && (
@@ -539,7 +555,12 @@ export default function AssessmentHistory() {
                               {!loadingCandidates[pkg.id] && filteredCands.length === 0 && (
                                 <EmptyState
                                   icon={Users}
-                                  title="No candidates"
+                                  title={q ? 'No matching candidates' : 'No candidates yet'}
+                                  description={
+                                    q
+                                      ? 'No candidate in this suite matches the current search.'
+                                      : 'Use the invite form above to add the first candidate to this suite.'
+                                  }
                                   className="py-6"
                                 />
                               )}

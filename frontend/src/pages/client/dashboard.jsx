@@ -96,9 +96,25 @@ export default function ClientDashboard() {
       )}
 
       {!loading && hasPackages && packages.length === 0 && (
-        <p className="rounded-lg border border-border px-4 py-8 text-center text-sm text-muted">
-          No suites or candidates match “{search}”.
-        </p>
+        <div
+          role="status"
+          className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center"
+        >
+          <Search className="h-6 w-6 text-muted" aria-hidden="true" />
+          <p className="max-w-full break-words text-sm font-medium text-foreground">
+            No suites or candidates match “{search}”.
+          </p>
+          <p className="max-w-sm text-xs text-muted">
+            Search checks suite titles, roles, candidate names, and email addresses.
+          </p>
+          <button
+            type="button"
+            onClick={() => setSearch('')}
+            className="mt-2 inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            Clear search
+          </button>
+        </div>
       )}
 
       {!loading && packages.length > 0 && (

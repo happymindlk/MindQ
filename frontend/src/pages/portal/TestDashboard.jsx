@@ -109,10 +109,10 @@ export default function TestDashboard() {
       />
 
       <div className="flex items-start justify-between gap-3">
-        <PageHeader title={`Hello, ${candidate_name}`} />
+        <PageHeader className="flex-1" title={`Hello, ${candidate_name}`} />
         {isValidating ? (
           <span
-            className="inline-flex items-center gap-1.5 pt-1 text-xs text-muted"
+            className="inline-flex shrink-0 items-center gap-1.5 pt-1 text-xs text-muted"
             role="status"
             aria-live="polite"
           >

@@ -35,6 +35,7 @@ import Guidelines from './pages/portal/Guidelines';
 import TestDashboard from './pages/portal/TestDashboard';
 import TestRunner from './pages/portal/TestRunner';
 import PublicTrack from './pages/public/PublicTrack';
+import PageLoader from './components/ui/PageLoader';
 
 function AssessmentRedirect() {
   const [params] = useSearchParams();
@@ -51,11 +52,7 @@ function RootRedirect() {
   const { session, corporateId, loading, isOps } = useAuth();
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-canvas text-muted">
-        Loading...
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (!session) {
