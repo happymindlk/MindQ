@@ -71,7 +71,7 @@ function ModuleTitleEditor({ moduleId, title, locked, saving, onSave, onLockedEd
           Assessment title
         </h3>
         {locked && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1 text-2xs font-medium text-slate-600 dark:text-slate-400">
             <Lock className="h-3 w-3 text-primary dark:text-accent-purple" aria-hidden /> Locked
           </span>
         )}
@@ -96,7 +96,7 @@ function ModuleTitleEditor({ moduleId, title, locked, saving, onSave, onLockedEd
           }}
           aria-describedby={`${moduleId}-title-help`}
         />
-        <p id={`${moduleId}-title-help`} className="mt-1 text-[11px] text-slate-600 dark:text-slate-400">
+        <p id={`${moduleId}-title-help`} className="mt-1 text-2xs text-slate-600 dark:text-slate-400">
           {locked
             ? 'Published versions keep their title. Clone as a new version, rename the draft, then publish it.'
             : 'Renaming applies to this draft version only.'}
@@ -154,7 +154,7 @@ export function ModuleDescriptionEditor({
           Assessment description
         </h3>
         {locked && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1 text-2xs font-medium text-slate-600 dark:text-slate-400">
             <Lock className="h-3 w-3 text-primary dark:text-accent-purple" aria-hidden /> Locked
           </span>
         )}
@@ -180,7 +180,7 @@ export function ModuleDescriptionEditor({
           }}
           aria-describedby={`${moduleId}-description-help`}
         />
-        <p id={`${moduleId}-description-help`} className="mt-1 text-[11px] text-slate-600 dark:text-slate-400">
+        <p id={`${moduleId}-description-help`} className="mt-1 text-2xs text-slate-600 dark:text-slate-400">
           {locked
             ? 'Published versions keep their description. Clone as a new version, edit the draft, then publish it.'
             : 'Leave blank to clear the description. Editing applies to this draft version only.'}

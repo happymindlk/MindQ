@@ -12,6 +12,7 @@ import { REPORT_TITLE } from '../../features/mindq-report/report-copy';
 import { reportDownloadToast } from '../../features/mindq-report/report-download-toast';
 import { useReportData } from '../../features/mindq-report/use-report-data';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
+import { usePageTitle } from '../../hooks/use-page-title';
 
 /**
  * Polished full-page MindQ Report preview for admins, reached from
@@ -28,6 +29,7 @@ export default function CandidateReportPreview() {
     adminApi.getReportData,
   );
   const [downloading, setDownloading] = useState(false);
+  usePageTitle(data?.candidate_full_name);
 
   const onDownload = async () => {
     if (!data) return;
@@ -79,7 +81,7 @@ export default function CandidateReportPreview() {
       )}
 
       {!loading && !error && data && (
-        <div className="overflow-x-auto rounded-lg border border-border bg-surface-raised p-4 sm:p-8 print:overflow-visible print:rounded-none print:border-0 print:bg-white print:p-0">
+        <div className="overflow-x-auto py-2 print:overflow-visible print:p-0">
           <div className="mx-auto w-full max-w-[210mm] rounded-sm bg-white px-[15mm] py-6 font-['Poppins'] shadow-lg ring-1 ring-black/5 print:max-w-none print:px-0 print:py-0 print:shadow-none print:ring-0">
             <MindQReport data={data} narrativeLoading={narrativeLoading} />
           </div>

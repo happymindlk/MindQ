@@ -126,7 +126,7 @@ export default function AssessmentLibrary() {
               }`}
             >
               {tab.label}
-              <span className="font-mono tabular-nums text-[11px] text-muted">
+              <span className="font-mono tabular-nums text-2xs text-muted">
                 {tabCounts[tab.id] ?? 0}
               </span>
             </button>

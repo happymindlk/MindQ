@@ -31,7 +31,7 @@ export default function LegalPolicyModal({ isOpen, onClose, documentId }) {
       }
     >
       {doc ? (
-        <div className="max-h-[60vh] space-y-5 overflow-y-auto pr-1 text-sm leading-relaxed text-foreground">
+        <div className="max-h-[60vh] space-y-6 overflow-y-auto pr-1 text-sm leading-relaxed text-foreground">
           {doc.sections.map((section, index) => (
             <section key={`${doc.id}-${section.heading ?? 'intro'}-${index}`} className="space-y-2">
               {section.heading ? (

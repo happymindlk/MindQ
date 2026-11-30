@@ -8,7 +8,7 @@ import { useClientSession } from './use-client-session';
 function Metric({ label, value }) {
   return (
     <div className="px-4 py-3">
-      <dt className="text-[11px] uppercase tracking-wider text-muted">{label}</dt>
+      <dt className="text-2xs uppercase tracking-wider text-muted">{label}</dt>
       <dd className="mt-1 text-xl font-semibold tabular-nums text-foreground">{value}</dd>
     </div>
   );

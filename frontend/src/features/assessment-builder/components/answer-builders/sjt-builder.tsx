@@ -27,7 +27,7 @@ export function SjtBuilder({
 }) {
   return (
     <fieldset className="space-y-2" disabled={disabled}>
-      <legend className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+      <legend className="mb-1 text-2xs font-semibold uppercase tracking-wider text-muted">
         Options &amp; effectiveness weights
       </legend>
       {question.options.map((option, index) => {
@@ -63,7 +63,7 @@ export function SjtBuilder({
           </div>
         );
       })}
-      <p className="text-[11px] text-muted">
+      <p className="text-2xs text-muted">
         Score = chosen weight ÷ best available weight. Multiple options may share a weight.
       </p>
     </fieldset>

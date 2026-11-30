@@ -152,7 +152,7 @@ function CandidatePortalPreview({
               src={logoUrl}
               alt=""
               onError={() => setLogoFailed(true)}
-              className="h-7 w-auto max-w-[7.5rem] object-contain rounded-md shrink-0"
+              className="h-7 w-auto max-w-30 object-contain rounded-md shrink-0"
               style={{
                 backgroundColor: PREVIEW_RAISED,
                 border: `1px solid ${withAlpha(brandColor, 0.3)}`,
@@ -161,7 +161,7 @@ function CandidatePortalPreview({
             />
           ) : (
             <div
-              className="h-7 w-7 rounded-md flex items-center justify-center shrink-0 font-semibold text-[10px] tabular-data"
+              className="h-7 w-7 rounded-md flex items-center justify-center shrink-0 font-semibold text-2xs tabular-data"
               style={{
                 backgroundColor: withAlpha(brandColor, 0.18),
                 border: `1px solid ${withAlpha(brandColor, 0.4)}`,
@@ -177,7 +177,7 @@ function CandidatePortalPreview({
           </span>
         </div>
         <span
-          className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap"
+          className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-medium whitespace-nowrap"
           style={{
             backgroundColor: withAlpha(brandColor, 0.16),
             border: `1px solid ${withAlpha(brandColor, 0.4)}`,
@@ -199,7 +199,7 @@ function CandidatePortalPreview({
             </p>
           </div>
           <span
-            className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-medium"
+            className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-2xs font-medium"
             style={{
               backgroundColor: withAlpha(brandColor, 0.16),
               border: `1px solid ${withAlpha(brandColor, 0.35)}`,
@@ -434,7 +434,7 @@ export default function Corporates() {
                     className="h-12 w-auto max-w-[160px] object-contain rounded-md bg-canvas p-1 border border-border"
                   />
                 ) : (
-                  <div className="h-12 w-24 rounded-md border border-dashed border-border bg-canvas flex items-center justify-center text-[10px] font-semibold tabular-data text-muted">
+                  <div className="h-12 w-24 rounded-md border border-dashed border-border bg-canvas flex items-center justify-center text-2xs font-semibold tabular-data text-muted">
                     {companyInitials(corporate?.name)}
                   </div>
                 )}

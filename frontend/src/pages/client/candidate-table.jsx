@@ -28,7 +28,7 @@ function CandidateTable({ candidates }) {
   return (
     <div className="overflow-x-auto rounded-md border border-border">
       <table className="w-full min-w-[640px] text-left text-sm">
-        <thead className="bg-surface-raised text-[11px] uppercase tracking-wider text-muted">
+        <thead className="bg-surface-raised text-2xs uppercase tracking-wider text-muted">
           <tr>
             <th scope="col" className="px-4 py-2 font-medium">Candidate Name</th>
             <th scope="col" className="px-4 py-2 font-medium">Email</th>

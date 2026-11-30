@@ -10,6 +10,7 @@ import { useToast } from '../../components/ui/useToast';
 import { adminApi, candidateStatus, maskEmail } from '../../lib/adminApi';
 import { reportDownloadToast } from '../../features/mindq-report/report-download-toast';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
+import { usePageTitle } from '../../hooks/use-page-title';
 
 /**
  * Narrative fields of a stored report synthesis; empty when the evaluation is
@@ -126,7 +127,7 @@ function QuestionRow({ question, defaultOpen = false }) {
         onClick={() => setOpen((prev) => !prev)}
         className="w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-out hover:bg-surface-raised flex-wrap sm:flex-nowrap"
       >
-        <span className="tabular-data text-[11px] text-neutral-500 dark:text-neutral-400 w-8 shrink-0">
+        <span className="tabular-data text-2xs text-neutral-500 dark:text-neutral-400 w-8 shrink-0">
           {question.index}
         </span>
         <span className="flex-1 min-w-0 text-sm text-foreground truncate">{question.prompt}</span>
@@ -190,6 +191,7 @@ export default function CandidateReport() {
   const candidate = data?.candidate;
   const status = candidate ? candidateStatus(candidate) : null;
   const synthesis = useMemo(() => readSynthesis(data?.evaluation), [data?.evaluation]);
+  usePageTitle(data?.candidate?.full_name);
 
   const sections = useMemo(() => {
     if (!data) return [];
@@ -289,7 +291,7 @@ export default function CandidateReport() {
         }
       />
 
-      <section className="rounded-lg border border-slate-200 dark:border-neutral-800 bg-surface px-4 py-4">
+      <section className="border-b border-border pb-4">
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
           <div>
             <p className="text-xs text-neutral-500 dark:text-neutral-400 tabular-data">

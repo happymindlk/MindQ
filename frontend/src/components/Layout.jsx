@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard,
-  // Building2, // Corporates nav hidden for stakeholder demo
+  Building2,
   Library,
   Layers,
   Users,
@@ -29,7 +28,7 @@ import { LIBRARY_MODULES_QUERY_KEY } from '../features/assessment-builder/hooks/
 const PACKAGE_MODULES_QUERY_KEY = 'admin:package-modules';
 
 const navigation = [
-  { name: 'Dashboard', href: '/admin', icon: LayoutDashboard },
+  { name: 'Corporates', href: '/admin', icon: Building2 },
   { name: 'Standard Library', href: '/admin/library', icon: Library },
   { name: 'Suite Builder', href: '/admin/packages/create', icon: Layers },
   { name: 'Assessment History', href: '/admin/history', icon: Users },
@@ -61,22 +60,6 @@ function prefetchForNavHref(href) {
     prefetchAdminDataset(CORPORATES_QUERY_KEY, () => adminApi.listCorporates());
     prefetchAdminDataset(PACKAGES_QUERY_KEY, () => adminApi.getPackages());
   }
-}
-
-function resolveShellTitle(pathname) {
-  if (pathname.startsWith(SETTINGS_HREF)) {
-    return 'Account Settings';
-  }
-  if (pathname.startsWith('/admin/candidates/')) {
-    return 'Candidate Report';
-  }
-  if (pathname.startsWith('/admin/history') || pathname.startsWith('/track/') || pathname === '/admin/track' || pathname === '/admin/candidates') {
-    return 'Assessment History';
-  }
-  const match = navigation.find((n) =>
-    n.href === '/admin' ? pathname === '/admin' : pathname.startsWith(n.href),
-  );
-  return match?.name ?? 'Admin';
 }
 
 function BrandLink({ className = 'h-8 w-auto' }) {
@@ -127,11 +110,6 @@ export default function Layout() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [sidebarOpen]);
-
-  const shellTitle = useMemo(
-    () => resolveShellTitle(location.pathname),
-    [location.pathname],
-  );
 
   const handleSignOut = async () => {
     await signOut();
@@ -214,9 +192,6 @@ export default function Layout() {
               <div className="lg:hidden">
                 <BrandLink className="h-7 w-auto" />
               </div>
-              <p className="text-xs font-medium text-muted truncate hidden sm:block">
-                {shellTitle}
-              </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <ThemeToggle />

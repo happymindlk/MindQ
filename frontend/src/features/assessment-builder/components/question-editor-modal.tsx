@@ -146,7 +146,7 @@ export function QuestionEditorModal({
 
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <label htmlFor={ids.prompt} className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+            <label htmlFor={ids.prompt} className="text-2xs font-semibold uppercase tracking-wider text-muted">
               Prompt <span className="font-normal normal-case tracking-normal text-muted">(Markdown)</span>
             </label>
             <div role="tablist" aria-label="Prompt mode" className="inline-flex rounded-md border border-border p-0.5">
@@ -157,7 +157,7 @@ export function QuestionEditorModal({
                   role="tab"
                   aria-selected={promptTab === tab}
                   onClick={() => setPromptTab(tab)}
-                  className={`rounded px-2 py-0.5 text-[11px] font-semibold capitalize focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  className={`rounded px-2 py-0.5 text-2xs font-semibold capitalize focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     promptTab === tab ? 'bg-primary/10 text-primary-text' : 'text-muted hover:text-foreground'
                   }`}
                 >
@@ -238,10 +238,10 @@ export function QuestionEditorModal({
         </section>
 
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
-          <label htmlFor={ids.rationale} className="mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+          <label htmlFor={ids.rationale} className="mb-1 flex items-center gap-2 text-2xs font-semibold uppercase tracking-wider text-amber-300">
             <ShieldAlert className="h-3.5 w-3.5" aria-hidden />
             SME rationale
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 px-1.5 py-px text-[10px] font-medium normal-case tracking-normal">
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 px-1.5 py-px text-2xs font-medium normal-case tracking-normal">
               <EyeOff className="h-3 w-3" aria-hidden /> Server-only
             </span>
           </label>

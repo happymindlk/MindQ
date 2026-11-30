@@ -42,7 +42,7 @@ function PreviewBox({ title, rows, copyLabel, copyText, copied, onCopy }) {
   return (
     <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
       <div className="flex items-center justify-between gap-2 mb-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{title}</p>
+        <p className="text-2xs font-semibold uppercase tracking-wider text-slate-500">{title}</p>
         <button
           type="button"
           onClick={() => onCopy(copyText)}

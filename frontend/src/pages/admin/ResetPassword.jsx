@@ -113,7 +113,7 @@ function ResetPasswordForm() {
           </p>
 
           {sessionError ? (
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div
                 role="alert"
                 className="text-sm text-danger bg-danger/10 border border-danger/20 rounded-lg px-3 py-2"
@@ -132,7 +132,7 @@ function ResetPasswordForm() {
               Verifying reset link…
             </p>
           ) : (
-            <form onSubmit={handleSubmit} noValidate className="space-y-5">
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div>
                 <label htmlFor={newId} className="metric-label mb-1.5 block">
                   New password

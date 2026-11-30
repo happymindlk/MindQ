@@ -687,32 +687,19 @@ export function AssessmentRunner({
       >
         <div className="flex-1">
           {topDisclaimer && (
-            <div
-              role="note"
-              className="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-4 transition-colors dark:border-slate-800 dark:bg-slate-900/60"
-            >
-              <div className="flex items-start gap-3">
-                <Info
-                  className="mt-0.5 h-5 w-5 shrink-0 text-primary-text"
-                  aria-hidden
-                />
-                <p className="text-sm font-medium leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">
-                  {topDisclaimer}
-                </p>
-              </div>
+            <div role="note" className="mb-6 flex items-start gap-3 border-b border-border pb-4">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary-text" aria-hidden />
+              <p className="text-sm leading-relaxed text-foreground whitespace-pre-line">
+                {topDisclaimer}
+              </p>
             </div>
           )}
           {current.show_disclaimer && current.disclaimer_text?.trim() && (
-            <p
-              role="note"
-              className="mb-4 rounded-md border border-border bg-surface-raised px-3 py-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
-            >
+            <p role="note" className="mb-4 text-sm leading-relaxed text-muted">
               {current.disclaimer_text}
             </p>
           )}
-          <h2 className="mb-2 text-lg font-semibold tabular-nums text-primary-text sm:text-xl">
-            {questionLabel}
-          </h2>
+          <p className="mb-2 text-xs font-medium tabular-nums text-muted">{questionLabel}</p>
           <div id={`q-${current.id}`} className="text-lg font-medium leading-relaxed text-foreground">
             <MarkdownText source={current.text} />
           </div>

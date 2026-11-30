@@ -46,7 +46,7 @@ export default function ClientLayout() {
               <span className="block truncate text-sm font-semibold text-foreground">
                 {corporate?.name ?? 'Client Portal'}
               </span>
-              <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
+              <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted">
                 <span className="uppercase tracking-wider">Powered by</span>
                 <BrandLogo collapsed={false} className="h-4 w-auto inline-block" />
               </span>

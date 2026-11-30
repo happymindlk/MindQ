@@ -78,12 +78,12 @@ export function McqBuilder({
                 <button
                   type="button"
                   onClick={() => dispatch({ kind: 'mcq-toggle-key', index })}
-                  className="inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-200"
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-500/15 px-2 py-0.5 text-2xs font-semibold text-emerald-700 dark:text-emerald-200"
                 >
                   <Check className="h-3 w-3" aria-hidden /> Correct Key
                 </button>
               ) : (
-                <label htmlFor={controlId} className="cursor-pointer text-[11px] text-muted hover:text-primary-text">
+                <label htmlFor={controlId} className="cursor-pointer text-2xs text-muted hover:text-primary-text">
                   Set key
                 </label>
               )}

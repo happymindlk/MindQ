@@ -19,7 +19,7 @@ function DeadlineLabel({ closeTime, className = '' }) {
   const closed = isPastInstant(closeTime);
   return (
     <p
-      className={`inline-flex items-center gap-1 text-[11px] tabular-data ${
+      className={`inline-flex items-center gap-1 text-2xs tabular-data ${
         closed ? 'text-danger' : 'text-slate-500 dark:text-slate-400'
       } ${className}`}
     >

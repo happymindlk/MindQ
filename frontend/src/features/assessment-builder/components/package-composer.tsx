@@ -93,7 +93,7 @@ function DraggableLibraryCard({
               onClick={() => onAdd(module.id)}
               disabled={locked || added}
               aria-label={added ? `${module.title} is in the suite` : `Add ${module.title} to the suite`}
-              className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+              className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-2xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                 added
                   ? 'border-emerald-300 text-emerald-700 dark:border-emerald-500/40 dark:text-emerald-300'
                   : 'border-slate-200 text-slate-700 hover:border-indigo-400 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-500/60 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300'
@@ -151,7 +151,7 @@ export function ComposerLibraryPane({ modules, search, selectedIds, locked, onAd
     <div className="space-y-4 p-3">
       {groups.map(({ key, items }) => (
         <section key={key} aria-label={`${GROUP_LABELS[key]} modules`} className="space-y-2">
-          <h3 className="flex items-center gap-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <h3 className="flex items-center gap-2 px-1 text-2xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             {GROUP_LABELS[key]}
             <span className="font-mono tabular-nums text-slate-400 dark:text-slate-600">{items.length}</span>
           </h3>
@@ -186,7 +186,7 @@ function SortableSequenceItem({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: locked });
   const handle = (
     <span className="flex items-center gap-1.5">
-      <span className="font-mono text-[10px] tabular-nums text-slate-400 dark:text-slate-500">{String(index + 1).padStart(2, '0')}</span>
+      <span className="font-mono text-2xs tabular-nums text-slate-400 dark:text-slate-500">{String(index + 1).padStart(2, '0')}</span>
       {!locked && (
         <button
           type="button"

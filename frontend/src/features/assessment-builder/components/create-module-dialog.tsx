@@ -174,7 +174,7 @@ export function CreateModuleDialog({ draft, onOpenChange, onCreate, creating }: 
         </div>
         {draft.kind === 'psychometric' && (
           <fieldset>
-            <legend className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">Category</legend>
+            <legend className="mb-1 text-2xs font-semibold uppercase tracking-wider text-muted">Category</legend>
             <div className="grid grid-cols-3 gap-2">
               {ASSESSMENT_CATEGORIES.map((c) => (
                 <button

@@ -37,7 +37,7 @@ export function Pill({
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 whitespace-nowrap ${PILL_TONES[tone]} ${className}`}
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium leading-4 whitespace-nowrap ${PILL_TONES[tone]} ${className}`}
     >
       {icon}
       {children}
@@ -137,10 +137,10 @@ export function Switch({
 export function FieldLabel({ htmlFor, children, hint }: { htmlFor: string; children: ReactNode; hint?: string }) {
   return (
     <div className="mb-1 flex items-baseline justify-between gap-2">
-      <label htmlFor={htmlFor} className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+      <label htmlFor={htmlFor} className="text-2xs font-semibold uppercase tracking-wider text-muted">
         {children}
       </label>
-      {hint && <span className="text-[11px] text-muted">{hint}</span>}
+      {hint && <span className="text-2xs text-muted">{hint}</span>}
     </div>
   );
 }
