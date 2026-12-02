@@ -16,9 +16,14 @@ const STATUS = {
     className: 'border-indigo-600/40 bg-indigo-600/10 text-indigo-700 dark:text-indigo-300',
     dot: 'bg-indigo-500',
   },
+  incomplete: {
+    label: 'Incomplete',
+    className: 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300',
+    dot: 'bg-rose-500',
+  },
 };
 
-/** @param {{ status: 'invited' | 'in_progress' | 'completed' }} props */
+/** @param {{ status: 'invited' | 'in_progress' | 'completed' | 'incomplete' }} props */
 export default function ClientStatusBadge({ status }) {
   const cfg = STATUS[status] ?? STATUS.invited;
   return (

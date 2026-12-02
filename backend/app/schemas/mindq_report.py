@@ -46,8 +46,10 @@ class AssessmentBreakdownItem(BaseModel):
     """One package assessment in the competency breakdown.
 
     Numerical fields stay null until the candidate's entire package is
-    ``COMPLETED`` (``scores_released=False``). Timed-out modules still render
-    with a ``TIMED_OUT`` status and an explicit incomplete band.
+    ``COMPLETED`` (``scores_released=False``), or, after the package deadline,
+    per finalized module. Timed-out modules still render with a ``TIMED_OUT``
+    status and an explicit incomplete band; never-started modules after the
+    deadline carry ``status="NOT_STARTED"`` and ``status_note="Not started"``.
     """
 
     category: ReportCategory
@@ -143,6 +145,12 @@ class MindQReportResponse(MindQReport):
     # Lets the UI tell "synthesis failed" apart from "not yet run".
     synthesis_status: SynthesisStatus = "pending"
     custom_questions: list[ReportCustomQuestion] = Field(default_factory=list)
+    # Modules in the package; with ``total_assessments_completed`` renders
+    # "Incomplete - X of Y assessments completed" after the deadline.
+    total_assessments: int = 0
+    # Deadline passed with some modules never finalized; scores are released
+    # per finalized module and the rest are marked Not started.
+    incomplete: bool = False
 
 
 def role_alignment_for_report(items: list[Any] | None) -> list[RoleAlignmentReportItem]:

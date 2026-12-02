@@ -275,7 +275,7 @@ async def client_package_reports_zip(
     db: AsyncSession = Depends(get_db),
     offset: int = Query(0, ge=0),
 ) -> StreamingResponse:
-    """Download every completed MindQ Report in a package as one ZIP.
+    """Download every report-ready (Completed, or Incomplete after the deadline) MindQ Report as one ZIP.
 
     Uses the shared WeasyPrint + storage cache path for each candidate so the
     ZIP bytes match single-report downloads. One request counts against the

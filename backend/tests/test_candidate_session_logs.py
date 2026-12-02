@@ -56,6 +56,67 @@ async def test_record_session_event_hashes_ip_and_reads_headers():
     assert db.added[0] is row
 
 
+def _row_for(headers: dict, state: SimpleNamespace | None = None):
+    """Record one LOGIN row against a fake request; return the unsaved row."""
+    import asyncio
+
+    from app.services.session_log import LOGIN, record_session_event
+
+    request = SimpleNamespace(
+        headers=headers,
+        client=SimpleNamespace(host="198.51.100.7"),
+        state=state or SimpleNamespace(),
+    )
+    db = SimpleNamespace(add=lambda _row: None)
+    return asyncio.run(
+        record_session_event(
+            db, corporate_id=uuid4(), candidate_id=uuid4(), event_type=LOGIN, request=request
+        )
+    )
+
+
+def test_record_session_event_links_verified_request_session():
+    from app.services.session_log import REQUEST_SESSION_ID_ATTR
+
+    sid = uuid4()
+    row = _row_for({}, SimpleNamespace(**{REQUEST_SESSION_ID_ATTR: sid}))
+    assert row.session_id == sid
+    # Non-UUID junk on request.state is ignored rather than written.
+    row = _row_for({}, SimpleNamespace(**{REQUEST_SESSION_ID_ATTR: "not-a-uuid"}))
+    assert row.session_id is None
+
+
+def test_record_session_event_normalises_occurred_at_to_utc():
+    from datetime import timedelta
+
+    from app.services.session_log import as_utc
+
+    colombo = timezone(timedelta(hours=5, minutes=30))
+    local = datetime(2026, 12, 2, 10, 0, tzinfo=colombo)
+    assert as_utc(local) == datetime(2026, 12, 2, 4, 30, tzinfo=timezone.utc)
+    assert as_utc(local).utcoffset() == timedelta(0)
+    naive = datetime(2026, 12, 2, 4, 30)
+    assert as_utc(naive) == datetime(2026, 12, 2, 4, 30, tzinfo=timezone.utc)
+
+
+def test_record_session_event_parses_user_agent_columns():
+    row = _row_for(
+        {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Sec-CH-UA-Platform": '"Windows"',
+            "Sec-CH-UA-Platform-Version": '"15.0.0"',
+        }
+    )
+    assert row.device_type == "desktop"
+    assert row.os_name == "Windows"
+    assert row.os_version == "11"  # frozen UA says 10; the hint is authoritative
+    assert row.browser_name == "Chrome"
+    assert row.ip_hash is not None and len(row.ip_hash) == 64
+
+
 def test_duration_from_progress_prefers_server_duration():
     from app.services.session_log import duration_from_progress
 

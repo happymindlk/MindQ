@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
@@ -61,6 +61,30 @@ def device_headers(request: Request | None) -> tuple[str | None, str | None]:
     return device_id, browser
 
 
+#: ``request.state`` attribute set by ``get_current_candidate`` once the
+#: token's ``sid`` has been verified as this candidate's ACTIVE session.
+REQUEST_SESSION_ID_ATTR = "candidate_session_id"
+
+
+def request_session_id(request: Request | None) -> UUID | None:
+    """Verified portal session id for the current request, if any."""
+    state = getattr(request, "state", None) if request is not None else None
+    value = getattr(state, REQUEST_SESSION_ID_ATTR, None)
+    return value if isinstance(value, UUID) else None
+
+
+def as_utc(value: datetime) -> datetime:
+    """Return ``value`` as an aware UTC datetime.
+
+    Naive values are treated as UTC (every app clock is UTC); aware values in
+    another zone (e.g. Asia/Colombo) are converted, never relabelled, so an
+    offset can't be applied twice.
+    """
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 async def record_session_event(
     session: AsyncSession,
     *,
@@ -94,7 +118,8 @@ async def record_session_event(
         browser: Explicit browser string; falls back to ``X-Browser-Info``.
         ip_hash: Explicit IP hash; falls back to hashing ``client_ip``.
         request: Optional request for header/IP/User-Agent fallbacks.
-        session_id: Owning ``candidate_sessions.id``, when known.
+        session_id: Owning ``candidate_sessions.id``; defaults to the
+            verified token session on ``request`` (see ``request_session_id``).
         user_agent: Pre-parsed UA; parsed from ``request`` when omitted.
         commit: When True, commit immediately (otherwise caller owns the txn).
 
@@ -103,6 +128,8 @@ async def record_session_event(
     """
     hdr_device, hdr_browser = device_headers(request)
     ua = user_agent if user_agent is not None else resolve_user_agent(request)
+    if session_id is None:
+        session_id = request_session_id(request)
     row = CandidateSessionLog(
         corporate_id=corporate_id,
         candidate_id=candidate_id,
@@ -117,7 +144,7 @@ async def record_session_event(
         **ua.as_columns(),
     )
     if occurred_at is not None:
-        row.occurred_at = occurred_at
+        row.occurred_at = as_utc(occurred_at)
     session.add(row)
     if commit:
         await session.commit()

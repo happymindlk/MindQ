@@ -252,3 +252,55 @@ def test_client_token_cannot_use_admin_pdf_route():
         headers={"Authorization": f"Bearer {token}"},
     )
     assert res.status_code == 401
+
+
+def _incomplete_report(candidate_id) -> MindQReportResponse:
+    return _report(
+        candidate_id,
+        total_assessments_completed=5,
+        total_assessments=7,
+        incomplete=True,
+        competency_breakdown=[
+            {"category": "Technical", "assessment_name": "SQL", "score": 72.0},
+            {
+                "category": "Technical",
+                "assessment_name": "Go",
+                "status": "NOT_STARTED",
+                "scores_released": False,
+                "status_note": "Not started",
+            },
+        ],
+    )
+
+
+def test_incomplete_candidate_pdf_downloads(storage):
+    """Deadline passed with 5/7: HR can still download the report PDF."""
+    corp, candidate_id = uuid4(), uuid4()
+    candidate = SimpleNamespace(id=candidate_id, corporate_id=corp, package_id=uuid4())
+    db = AsyncMock()
+    db.execute.return_value = _result(candidate)
+    report = _incomplete_report(candidate_id)
+
+    with patch(
+        "app.api.v1.client.build_technical_report_data", new=AsyncMock(return_value=report)
+    ):
+        res = _client_app(corp, db).get(f"/api/v1/client/candidates/{candidate_id}/report")
+
+    assert res.status_code == 200
+    assert res.content == PDF
+    storage.render.assert_called_once()
+    # A pre-deadline (masked) render can never be served for the incomplete report.
+    complete = _report(candidate_id, total_assessments_completed=5, total_assessments=7)
+    assert report_cache_key(report).key != report_cache_key(complete).key
+
+
+def test_incomplete_report_html_shows_counts_not_started_and_keeps_bar_colour():
+    from app.services.report_service import ReportService
+
+    html = ReportService.render_report_html(
+        _incomplete_report(uuid4()).model_dump(mode="json")
+    )
+    assert "Incomplete - 5 / 7 assessments completed" in html
+    assert "mq-not-started-badge" in html and ">Not started<" in html
+    # HR score bar colours are unchanged.
+    assert "#7048E2" in html and "#e5e7eb" in html

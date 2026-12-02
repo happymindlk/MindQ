@@ -30,6 +30,7 @@ from app.services.candidate_service import (
     is_display_expired,
     request_clock,
 )
+from app.services.candidate_sessions import session_for_event, session_telemetry
 from app.services.session_log import MODULE_TIMEOUT, duration_from_progress, record_session_event
 
 logger = logging.getLogger("app.assessment_expiry")
@@ -125,6 +126,11 @@ async def finalize_one_expired(
     except AssessmentAlreadySubmittedError:
         return False
     if progress is not None:
+        # No request here (worker / sweep): inherit session id + device
+        # telemetry from the portal session the attempt ran in.
+        portal_session = await session_for_event(
+            session, candidate.id, progress.started_at or progress.completed_at
+        )
         await record_session_event(
             session,
             corporate_id=candidate.corporate_id,
@@ -135,6 +141,7 @@ async def finalize_one_expired(
             duration_seconds=duration_from_progress(progress),
             occurred_at=progress.completed_at,
             commit=True,
+            **session_telemetry(portal_session),
         )
     return progress is not None
 

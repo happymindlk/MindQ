@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import jwt
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy import func, or_, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
@@ -33,6 +33,7 @@ from app.services.candidate_sessions import (
     normalize_device_id,
     touch_session_throttled,
 )
+from app.services.session_log import REQUEST_SESSION_ID_ATTR
 
 CANDIDATE_AUDIENCE = "happy-mind-candidate"
 CLIENT_AUDIENCE = "mindq-client"
@@ -120,6 +121,7 @@ def candidate_session_id_from_authorization(authorization: str | None) -> UUID |
 
 
 async def get_current_candidate(
+    request: Request = None,  # type: ignore[assignment]  # injected by FastAPI
     authorization: str | None = Header(None),
     x_device_id: str | None = Header(None),
     db: AsyncSession = Depends(get_db),
@@ -143,6 +145,9 @@ async def get_current_candidate(
         raise HTTPException(status_code=401, detail="Candidate not found")
     if session_id is not None:
         await _enforce_active_session(db, session_id, candidate_id, x_device_id)
+        if request is not None:
+            # Verified owner + ACTIVE: session-log rows on this request link to it.
+            setattr(request.state, REQUEST_SESSION_ID_ATTR, session_id)
     await touch_last_seen_throttled(db, candidate)
     if session_id is not None:
         await touch_session_throttled(db, session_id)

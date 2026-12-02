@@ -1,6 +1,7 @@
 import React, { memo } from 'react';
 import { FolderDown, Loader2 } from 'lucide-react';
 import { useBulkReportDownload } from './use-bulk-report-download';
+import { REPORT_PENDING_HINT } from './report-readiness';
 
 /**
  * @param {{
@@ -25,8 +26,8 @@ function DownloadAllReportsButton({ packageId, packageTitle, candidates }) {
       aria-busy={running}
       title={
         readyCount === 0
-          ? 'Available once at least one candidate completes all assessments'
-          : `Bundle ${readyCount} completed ${readyCount === 1 ? 'report' : 'reports'} into one .zip`
+          ? REPORT_PENDING_HINT
+          : `Bundle ${readyCount} ${readyCount === 1 ? 'report' : 'reports'} into one .zip`
       }
       className="inline-flex h-8 items-center gap-2 rounded-md border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-surface"
     >

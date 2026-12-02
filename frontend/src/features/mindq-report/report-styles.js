@@ -199,6 +199,14 @@ export const REPORT_CSS = `
   padding: 2px 8px; border-radius: 999px; background: #fff7ed; color: #9a3412;
   font-size: 11px; font-weight: 600;
 }
+.mq-not-started-badge {
+  display: inline-flex; align-items: center; margin-top: 4px;
+  padding: 2px 8px; border-radius: 999px; background: #f3f4f6; color: #4b5563;
+  font-size: 11px; font-weight: 600;
+}
+.mq-incomplete-label {
+  display: block; margin-top: 2px; font-size: 11px; font-weight: 600; color: #9a3412;
+}
 
 .mq-q-stack { display: flex; flex-direction: column; gap: 16px; }
 .mq-q-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }

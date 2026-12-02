@@ -55,6 +55,7 @@ from app.services.gemini_client import (
 )
 from app.services.instrument_results import sjt_item_tier
 from app.services.profiles import DerivedProfile
+from app.services.package_completion import package_deadline_passed
 from app.services.report_synthesis import (
     ModuleOutcome,
     build_module_outcomes,
@@ -1200,7 +1201,13 @@ class JdScoringService:
             ).scalars().all()
         )
         catalog = await load_catalog_categories(session, assessments)
-        outcomes = build_module_outcomes(assessments, progresses, responses, catalog)
+        outcomes = build_module_outcomes(
+            assessments,
+            progresses,
+            responses,
+            catalog,
+            package_closed=package_deadline_passed(package),
+        )
         if not outcomes:
             return None
         return synthesis_cache_key(jd, outcomes)
@@ -1246,7 +1253,13 @@ class JdScoringService:
 
         if outcomes is None:
             catalog = await load_catalog_categories(session, assessments)
-            outcomes = build_module_outcomes(assessments, progresses, responses, catalog)
+            outcomes = build_module_outcomes(
+                assessments,
+                progresses,
+                responses,
+                catalog,
+                package_closed=package_deadline_passed(package),
+            )
         if not outcomes:
             logger.info("jd_scoring_skipped_no_completed candidate_id=%s", candidate.id)
             return None, "skipped"

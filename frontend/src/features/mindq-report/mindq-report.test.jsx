@@ -464,4 +464,39 @@ describe('MindQReport', () => {
     expect(screen.queryByRole('region', { name: 'Category scores' })).not.toBeInTheDocument();
     expect(screen.queryByText('N/A')).not.toBeInTheDocument();
   });
+
+  it('renders an incomplete candidate with X / Y and Not started modules without a bar', () => {
+    const { container } = render(
+      <MindQReport
+        data={{
+          ...BASE,
+          total_assessments_completed: 2,
+          total_assessments: 3,
+          incomplete: true,
+          competency_breakdown: [
+            row('Cognitive', 'Numerical Reasoning', 82.5),
+            {
+              ...row('Cognitive', 'Logic', 40),
+              timed_out: true,
+              status: 'TIMED_OUT',
+            },
+            {
+              category: 'Cognitive',
+              assessment_name: 'Abstract Reasoning',
+              score: null,
+              status: 'NOT_STARTED',
+              scores_released: false,
+              status_note: 'Not started',
+            },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText('Incomplete - 2 / 3 assessments completed')).toBeInTheDocument();
+    const notStarted = screen.getByText('Abstract Reasoning').closest('li');
+    expect(within(notStarted).getByText('Not started')).toBeInTheDocument();
+    expect(notStarted.querySelector('.mq-bar-fill')).toBeNull();
+    // Finished and time-up modules keep the existing score bars.
+    expect(container.querySelectorAll('.mq-score-list .mq-bar-fill').length).toBeGreaterThanOrEqual(2);
+  });
 });

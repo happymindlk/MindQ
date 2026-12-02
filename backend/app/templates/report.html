@@ -386,6 +386,22 @@
             page-break-inside: avoid;
             break-inside: avoid;
         }
+        .mq-incomplete-label {
+            margin-top: 2px !important;
+            font-size: 11px;
+            font-weight: 600;
+            color: #9a3412;
+        }
+        .mq-not-started-badge {
+            display: inline-block;
+            margin-top: 4px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #f3f4f6;
+            color: #4b5563;
+            font-size: 11px;
+            font-weight: 600;
+        }
         .mq-timed-out-badge {
             display: inline-block;
             margin-top: 4px;
@@ -555,7 +571,12 @@
                     </td>
                     <td>
                         <p class="mq-meta-label">Assessments completed</p>
+                        {% if view.incomplete and view.total_assessments %}
+                        <p class="mq-meta-value">{{ view.total_completed }} / {{ view.total_assessments }}</p>
+                        <p class="mq-incomplete-label">{{ view.completion_label }}</p>
+                        {% else %}
                         <p class="mq-meta-value">{{ view.total_completed }}</p>
+                        {% endif %}
                     </td>
                 </tr>
             </table>
@@ -601,6 +622,8 @@
                                     {{ row.assessment_name }}
                                     {% if row.timed_out %}
                                     <div><span class="mq-timed-out-badge">Timed Out / Incomplete</span></div>
+                                    {% elif row.not_started %}
+                                    <div><span class="mq-not-started-badge">Not started</span></div>
                                     {% endif %}
                                 </div>
                             </td>

@@ -104,3 +104,39 @@ def test_build_report_view_maps_likert_mean_to_subscale_bars():
     assert facets[0]["value_label"] == "50% · Average"
     assert facets[1]["bar_width"] == 100.0
     assert view["groups"][0]["rows"][0]["summary"] == ""
+
+
+def test_build_report_view_incomplete_lists_not_started_without_bar():
+    view = build_report_view(
+        {
+            "candidate_full_name": "Pat Doe",
+            "synthesis_status": "ok",
+            "total_assessments_completed": 1,
+            "total_assessments": 2,
+            "incomplete": True,
+            "competency_breakdown": [
+                {
+                    "category": "Cognitive",
+                    "assessment_name": "Math",
+                    "score": 80,
+                    "performance_summary": "Strong.",
+                },
+                {
+                    "category": "Cognitive",
+                    "assessment_name": "Logic",
+                    "score": None,
+                    "status": "NOT_STARTED",
+                    "scores_released": False,
+                    "status_note": "Not started",
+                },
+            ],
+        }
+    )
+    assert view["total_completed"] == 1
+    assert view["completion_label"] == "Incomplete - 1 / 2 assessments completed"
+    rows = view["groups"][0]["rows"]
+    logic = next(r for r in rows if r["assessment_name"] == "Logic")
+    assert logic["not_started"] is True
+    assert logic["score"] is None and logic["bar_width"] == 0.0
+    math = next(r for r in rows if r["assessment_name"] == "Math")
+    assert math["not_started"] is False and math["bar_width"] == 80.0

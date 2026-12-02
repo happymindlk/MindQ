@@ -23,7 +23,7 @@ telemetry. Device identity never uses the User-Agent (telemetry only).
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from fastapi import Request
@@ -371,6 +371,41 @@ async def sweep_stale_sessions(db: AsyncSession) -> dict[str, int]:
     if counts["expired"] or counts["abandoned"]:
         logger.info("candidate_sessions_swept", extra={"event": "candidate_sessions_swept", **counts})
     return counts
+
+
+async def session_for_event(
+    db: AsyncSession, candidate_id: UUID, at: datetime | None
+) -> CandidateSession | None:
+    """The portal session an event at ``at`` belongs to (latest login before it).
+
+    Used to attach ``session_id`` and device telemetry to audit rows written
+    without a request (e.g. the expiry worker's ``MODULE_TIMEOUT``).
+    """
+    stmt = select(CandidateSession).where(CandidateSession.candidate_id == candidate_id)
+    if at is not None:
+        stmt = stmt.where(CandidateSession.logged_in_at <= at)
+    stmt = stmt.order_by(CandidateSession.logged_in_at.desc()).limit(1)
+    return (await db.execute(stmt)).scalars().first()
+
+
+def session_telemetry(portal_session: CandidateSession | None) -> dict:
+    """``record_session_event`` kwargs copied from a stored portal session."""
+    if portal_session is None:
+        return {}
+    return {
+        "session_id": portal_session.id,
+        "device_id": portal_session.device_id,
+        "ip_hash": portal_session.ip_hash,
+        "user_agent": UserAgentInfo(
+            raw=portal_session.user_agent,
+            source=portal_session.ua_source,
+            device_type=portal_session.device_type,
+            os_name=portal_session.os_name,
+            os_version=portal_session.os_version,
+            browser_name=portal_session.browser_name,
+            browser_version=portal_session.browser_version,
+        ),
+    }
 
 
 #: Upper bound for one sessions page.

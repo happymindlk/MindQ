@@ -248,3 +248,49 @@ def test_unique_names_for_duplicate_candidates(storage):
     assert unique_zip_filename("MindQ Report - Jane.pdf", used) == "MindQ Report - Jane.pdf"
     assert unique_zip_filename("MindQ Report - Jane.pdf", used) == "MindQ Report - Jane (2).pdf"
     assert unique_zip_filename("MindQ Report - jane.pdf", used) == "MindQ Report - jane (3).pdf"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deadline_passed", [True, False])
+async def test_zip_roster_includes_incomplete_candidates_after_deadline(deadline_passed):
+    """After the deadline 5/7 is downloadable; 0/7 never is; before it, only 7/7."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.services.client_package import ClientPackageService
+    from app.services.package_completion import ModuleProgressIndex
+
+    corp, package_id = uuid4(), uuid4()
+    now = datetime.now(timezone.utc)
+    package = SimpleNamespace(
+        id=package_id,
+        close_time=now - timedelta(hours=1) if deadline_passed else now + timedelta(days=1),
+    )
+    done, partial, never = (
+        SimpleNamespace(id=uuid4(), package_id=package_id, logged_in_at=now) for _ in range(3)
+    )
+    pkg_result = MagicMock()
+    pkg_result.scalar_one_or_none.return_value = package
+    cand_result = MagicMock()
+    cand_result.scalars.return_value.all.return_value = [done, partial, never]
+    db = AsyncMock()
+    db.execute.side_effect = [pkg_result, cand_result]
+    agg = SimpleNamespace(
+        completed={done.id: 7, partial.id: 5},
+        total_for=lambda c: 7,
+    )
+    with (
+        patch(
+            "app.services.client_package._candidate_aggregates",
+            new=AsyncMock(return_value=agg),
+        ),
+        patch(
+            "app.services.client_package.load_module_progress",
+            new=AsyncMock(return_value=ModuleProgressIndex()),
+        ),
+    ):
+        _pkg, ready = await ClientPackageService.get_package_completed_candidates(
+            db, package_id, corp
+        )
+
+    expected = [done, partial] if deadline_passed else [done]
+    assert ready == expected

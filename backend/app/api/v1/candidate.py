@@ -215,6 +215,8 @@ async def start_test(
                 event_type=MODULE_START,
                 assessment_id=assessment.id,
                 assessment_name=getattr(assessment, "title", None),
+                # Same DB clock as the attempt timer, not the app host clock.
+                occurred_at=getattr(progress, "started_at", None),
                 request=request,
                 commit=False,
             )
