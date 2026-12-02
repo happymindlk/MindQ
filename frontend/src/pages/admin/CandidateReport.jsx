@@ -8,6 +8,7 @@ import PageHeader from '../../components/ui/PageHeader';
 import Skeleton, { SkeletonKpi, SkeletonRows } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/useToast';
 import { adminApi, candidateStatus, maskEmail } from '../../lib/adminApi';
+import { completionLabel } from '../../lib/completion-labels';
 import { reportDownloadToast } from '../../features/mindq-report/report-download-toast';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
 import { usePageTitle } from '../../hooks/use-page-title';
@@ -109,6 +110,9 @@ function statusPill(status) {
         In Progress
       </Badge>
     );
+  }
+  if (status === 'incomplete') {
+    return <Badge variant="danger">Incomplete</Badge>;
   }
   return <Badge variant="pending">Invited</Badge>;
 }
@@ -281,7 +285,7 @@ export default function CandidateReport() {
               <ArrowLeft className="w-3.5 h-3.5" />
               Back
             </Button>
-            {status === 'completed' && (
+            {(status === 'completed' || candidate?.report_available) && (
               <Button size="sm" isLoading={downloading} onClick={handleDownload}>
                 <Download className="w-3.5 h-3.5" />
                 Download Report
@@ -295,7 +299,9 @@ export default function CandidateReport() {
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
           <div>
             <p className="text-xs text-neutral-500 dark:text-neutral-400 tabular-data">
-              {candidate.completed_assessments}/{candidate.total_assessments} assessments
+              {status === 'incomplete'
+                ? completionLabel(candidate)
+                : `${candidate.completed_assessments}/${candidate.total_assessments} assessments`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

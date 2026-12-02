@@ -299,6 +299,30 @@ def test_client_status_mapping(completed, total, logged_in, expected):
     assert client_status(completed=completed, total=total, logged_in=logged_in) == expected
 
 
+@pytest.mark.parametrize(
+    ("completed", "total", "logged_in", "running", "expected"),
+    [
+        (5, 7, True, False, "incomplete"),
+        (0, 7, False, False, "incomplete"),
+        (7, 7, True, False, "completed"),
+        # A timed module still counting down keeps the candidate In Progress.
+        (5, 7, True, True, "in_progress"),
+        (0, 0, True, False, "in_progress"),
+    ],
+)
+def test_client_status_after_deadline(completed, total, logged_in, running, expected):
+    assert (
+        client_status(
+            completed=completed,
+            total=total,
+            logged_in=logged_in,
+            deadline_passed=True,
+            has_running_timer=running,
+        )
+        == expected
+    )
+
+
 @pytest.mark.asyncio
 async def test_get_client_dashboard_groups_and_scopes_by_tenant():
     corp_id = uuid4()
@@ -344,6 +368,10 @@ async def test_get_client_dashboard_groups_and_scopes_by_tenant():
         _result(rows=[(cand_done, 82.5)]),
         _result(rows=[(cand_done, datetime.now(timezone.utc))]),
         _result(scalars=[]),
+        # Module progress: assessments, progress rows, answered counts.
+        _result(rows=[]),
+        _result(rows=[]),
+        _result(rows=[]),
     ]
 
     out = await ClientPackageService.get_client_dashboard(db, corp_id)
@@ -363,13 +391,76 @@ async def test_get_client_dashboard_groups_and_scopes_by_tenant():
     assert rows[cand_done].status == "completed"
     assert rows[cand_done].raw_score == 82.5
     assert rows[cand_done].report_path == f"/client/candidates/{cand_done}"
-    assert rows[cand_new].status == "invited"
+    # Deadline (30 Oct) has passed and Bob never started: Incomplete 0/2,
+    # with no report because nothing was finalized.
+    assert full.deadline_passed is True
+    assert full.total_incomplete == 1
+    assert rows[cand_new].status == "incomplete"
     assert rows[cand_new].report_available is False
+    assert rows[cand_new].report_path is None
 
     empty = by_id[pkg_empty]
     assert empty.total_invited == 0
     assert empty.close_time is None
     assert empty.candidates == []
+
+
+@pytest.mark.asyncio
+async def test_get_client_dashboard_incomplete_after_deadline_has_report_and_modules():
+    """5/7 after the deadline: Incomplete, report downloadable, per-module counts."""
+    corp_id, pkg_id, cand_id = uuid4(), uuid4(), uuid4()
+    deadline = datetime.now(timezone.utc) - timedelta(hours=2)
+    start = deadline - timedelta(days=1)
+    modules = [
+        SimpleNamespace(id=uuid4(), package_id=pkg_id, title=f"M{i}", position=i, total_questions=10)
+        for i in range(7)
+    ]
+    progress = [
+        SimpleNamespace(
+            candidate_id=cand_id, assessment_id=m.id, status="COMPLETED",
+            expires_at=start + timedelta(hours=1), completed_at=start, overtime=False,
+        )
+        for m in modules[:4]
+    ] + [
+        # Time-up: finalized by the expiry sweep at its timer deadline.
+        SimpleNamespace(
+            candidate_id=cand_id, assessment_id=modules[4].id, status="COMPLETED",
+            expires_at=start, completed_at=start, overtime=False,
+        )
+    ]
+    db = AsyncMock()
+    db.execute.side_effect = [
+        _result(scalar=SimpleNamespace(id=corp_id, name="Acme", logo_url=None)),
+        _result(scalars=[SimpleNamespace(
+            id=pkg_id, title="Suite", access_code="SUITE1", target_role=None, close_time=deadline,
+        )]),
+        _result(scalars=[SimpleNamespace(
+            id=cand_id, package_id=pkg_id, full_name="Ada", email="ada@x.test",
+            logged_in_at=start,
+        )]),
+        _result(rows=[(pkg_id, 7)]),
+        _result(rows=[(cand_id, 5)]),
+        _result(rows=[]),
+        _result(rows=[]),
+        _result(scalars=[]),
+        _result(rows=modules),
+        _result(rows=progress),
+        _result(rows=[(cand_id, m.id, 10) for m in modules[:4]] + [(cand_id, modules[4].id, 7)]),
+    ]
+
+    out = await ClientPackageService.get_client_dashboard(db, corp_id)
+
+    (pkg,) = out.packages
+    (row,) = pkg.candidates
+    assert row.status == "incomplete"
+    assert (row.completed_assessments, row.total_assessments) == (5, 7)
+    assert row.report_available is True
+    assert row.report_path == f"/client/candidates/{cand_id}"
+    assert pkg.total_completed == 0 and pkg.total_incomplete == 1
+    statuses = [m.status for m in row.assessments]
+    assert statuses == ["completed"] * 4 + ["time_up", "not_started", "not_started"]
+    assert (row.assessments[4].answered_questions, row.assessments[4].total_questions) == (7, 10)
+    assert row.assessments[6].answered_questions == 0
 
 
 @pytest.mark.asyncio

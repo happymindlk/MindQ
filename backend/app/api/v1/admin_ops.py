@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 from uuid import UUID
 
 from starlette.concurrency import run_in_threadpool
@@ -32,10 +33,17 @@ from app.schemas.client_package import (
     PackageScheduleResponse,
     PackageScheduleUpdate,
 )
+from app.services.package_completion import (
+    build_module_progress,
+    deadline_passed,
+    load_module_progress,
+    report_eligible,
+)
 from app.services.client_package import (
     ClientPackageError,
     ClientPackageService,
     PackageLockedError,
+    pipeline_status,
 )
 from app.models.hr_user import HRUser
 from app.services.hr_membership import (
@@ -317,10 +325,52 @@ _SCORECARD_RESPONSES_SQL = """
 """
 
 _SCORECARD_PROGRESS_SQL = """
-    select assessment_id, status, score, completed_at
+    select assessment_id, status, score, completed_at, expires_at, overtime
       from public.candidate_progress
      where candidate_id = cast(:candidate_id as uuid)
 """
+
+_PACKAGE_CLOSE_TIME_SQL = """
+    select close_time from public.packages where id = cast(:package_id as uuid)
+"""
+
+
+def _with_completion(
+    row: dict,
+    *,
+    close_time,
+    modules: list[dict],
+    running_timer: bool,
+) -> dict:
+    """Attach the deadline-aware status, report flag, and module progress.
+
+    Args:
+        row: ``candidate_overview`` row as a dict.
+        close_time: Package ``close_time`` (None = no deadline).
+        modules: Per-module progress dicts (``CandidateModuleProgress`` shape).
+        running_timer: A timed attempt is still counting down.
+
+    Returns:
+        The row with ``pipeline_status``, ``deadline_passed``,
+        ``report_available`` and ``assessments`` set.
+    """
+    closed = deadline_passed(close_time)
+    completed = int(row.get("completed_assessments") or 0)
+    status = pipeline_status(
+        completed=completed,
+        total=int(row.get("total_assessments") or 0),
+        logged_in=bool(row.get("logged_in_at")),
+        evaluated=bool(row.get("evaluated")),
+        deadline_passed=closed,
+        has_running_timer=running_timer,
+    )
+    return {
+        **row,
+        "pipeline_status": status,
+        "deadline_passed": closed,
+        "report_available": report_eligible(status, completed),
+        "assessments": modules,
+    }
 
 
 @router.get("/candidates", response_model=list[AdminCandidateOverviewRow])
@@ -348,9 +398,30 @@ async def list_admin_candidates(
             text(_CANDIDATE_OVERVIEW_SQL),
             {"package_id": str(package_id) if package_id else None},
         )
+        rows = [dict(row) for row in result.mappings().all()]
+        if package_id is None or not rows:
+            return rows
+        # Package-scoped (Assessment History): deadline-aware status plus
+        # per-module ``answered / total`` question counts.
+        close_time = (
+            await db.execute(text(_PACKAGE_CLOSE_TIME_SQL), {"package_id": str(package_id)})
+        ).scalar_one_or_none()
+        modules = await load_module_progress(
+            db,
+            [SimpleNamespace(id=r["id"], package_id=r["package_id"]) for r in rows],
+            {package_id: close_time},
+        )
     except ProgrammingError as exc:
         raise HTTPException(status_code=503, detail=schema_drift_detail(exc)) from exc
-    return [dict(row) for row in result.mappings().all()]
+    return [
+        _with_completion(
+            row,
+            close_time=close_time,
+            modules=[m.as_dict() for m in modules.for_candidate(row["id"])],
+            running_timer=modules.has_running_timer(row["id"]),
+        )
+        for row in rows
+    ]
 
 
 @router.get("/candidates/{candidate_id}/scorecard", response_model=AdminCandidateScorecard)
@@ -396,15 +467,64 @@ async def get_admin_candidate_scorecard(
         progress = (
             await db.execute(text(_SCORECARD_PROGRESS_SQL), params)
         ).mappings().all()
+        close_time = (
+            await db.execute(
+                text(_PACKAGE_CLOSE_TIME_SQL),
+                {"package_id": str(candidate["package_id"])},
+            )
+        ).scalar_one_or_none()
     except ProgrammingError as exc:
         raise HTTPException(status_code=503, detail=schema_drift_detail(exc)) from exc
 
+    answered: dict[tuple, int] = {}
+    for r in responses:
+        if r.get("response") is not None:
+            key = (candidate["id"], r["assessment_id"])
+            answered[key] = answered.get(key, 0) + 1
+    progress_rows = [
+        SimpleNamespace(candidate_id=candidate["id"], **dict(p)) for p in progress
+    ]
+    index = build_module_progress(
+        candidate_package={candidate["id"]: candidate["package_id"]},
+        assessments=[
+            SimpleNamespace(
+                id=a["id"],
+                package_id=candidate["package_id"],
+                title=a.get("title"),
+                position=a.get("position"),
+                total_questions=len(a.get("questions") or []),
+            )
+            for a in assessments
+        ],
+        progress_rows=progress_rows,
+        answered=answered,
+        close_times={candidate["package_id"]: close_time},
+    )
+    modules = index.for_candidate(candidate["id"])
+    module_by_id = {m.assessment_id: m for m in modules}
+    progress_out = []
+    for p in progress:
+        row = dict(p)
+        module = module_by_id.get(row["assessment_id"])
+        row.pop("expires_at", None)
+        row.pop("overtime", None)
+        if module is not None:
+            row["display_status"] = module.status
+            row["answered_questions"] = module.answered_questions
+            row["total_questions"] = module.total_questions
+        progress_out.append(row)
+
     return {
-        "candidate": dict(candidate),
+        "candidate": _with_completion(
+            dict(candidate),
+            close_time=close_time,
+            modules=[m.as_dict() for m in modules],
+            running_timer=index.has_running_timer(candidate["id"]),
+        ),
         "evaluation": dict(evaluation) if evaluation is not None else None,
         "assessments": [dict(row) for row in assessments],
         "responses": [dict(row) for row in responses],
-        "progress": [dict(row) for row in progress],
+        "progress": progress_out,
     }
 
 

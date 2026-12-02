@@ -38,6 +38,7 @@ from app.services.jd_scoring import (
     evaluation_is_readable,
     synthesis_cap_reached,
 )
+from app.services.package_completion import package_deadline_passed
 from app.services.report_synthesis import (
     build_category_summaries,
     build_competency_breakdown,
@@ -489,13 +490,21 @@ async def assemble_technical_report_data(
 
     catalog = await load_catalog_categories(db, assessments)
     progress_for_report = _progress_with_facet_scores(assessments, progress_rows)
+    package_closed = package_deadline_passed(package)
     outcomes = build_module_outcomes(
         assessments,
         progress_for_report,
         response_rows,
         catalog,
+        package_closed=package_closed,
     )
-    scores_released = bool(outcomes) and all(o.scores_released for o in outcomes)
+    # Before the deadline release is all-or-nothing. After it, an Incomplete
+    # candidate's report releases every finalized module (time-up included)
+    # and lists the rest as Not started.
+    fully_released = bool(outcomes) and all(o.scores_released for o in outcomes)
+    scores_released = fully_released or (
+        package_closed and any(o.scores_released for o in outcomes)
+    )
 
     synthesis: ReportNarrative | None = None
     synthesis_status: SynthesisStatus = "pending"
@@ -530,7 +539,7 @@ async def assemble_technical_report_data(
         if o.status in {"COMPLETED", "TIMED_OUT"} and o.completed_at is not None
     ]
     completed_count = (
-        len(breakdown)
+        sum(1 for row in breakdown if row.scores_released)
         if scores_released
         else sum(1 for o in outcomes if o.status in {"COMPLETED", "TIMED_OUT"})
     )
@@ -544,6 +553,8 @@ async def assemble_technical_report_data(
         candidate_email=candidate.email,
         target_role=(package.target_role or package.title or "") if package else "",
         total_assessments_completed=completed_count,
+        total_assessments=len(assessments),
+        incomplete=scores_released and not fully_released,
         category_averages=compute_category_averages(outcomes),
         headline=(synthesis.headline if released else ""),
         key_takeaways=(synthesis.key_takeaways if released else []),

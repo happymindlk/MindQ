@@ -1,7 +1,7 @@
 """Tests for GET /api/v1/candidates/{id}/report-data."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -561,3 +561,86 @@ def test_report_data_includes_failed_ai_eval_keys(app, corp_id, candidate_id, sy
     assert body["total_assessments_completed"] == 0
     assert body["competency_breakdown"] == []
     assert body["category_averages"] is None
+
+
+def _partial_fixture(candidate_id, corp_id, *, close_time):
+    """3 technical modules: one done, one timed out (overtime), one never started."""
+    package_id = uuid4()
+    candidate = _candidate(candidate_id, corp_id, package_id)
+    package = SimpleNamespace(
+        id=package_id, target_role="Analyst", title="Pack", close_time=close_time
+    )
+    corporate = SimpleNamespace(id=corp_id, name="Acme", logo_url=None)
+    done_id, timed_id, never_id = uuid4(), uuid4(), uuid4()
+    assessments = [
+        SimpleNamespace(
+            id=aid, title=title, module_kind="technical", global_module_id=None,
+            questions=[], position=pos,
+        )
+        for pos, (aid, title) in enumerate(
+            [(done_id, "SQL"), (timed_id, "Python"), (never_id, "Go")]
+        )
+    ]
+    progress = [
+        SimpleNamespace(
+            assessment_id=done_id, score=80, status="COMPLETED", completed_at=DONE,
+            facet_scores=None, overtime=False,
+        ),
+        SimpleNamespace(
+            assessment_id=timed_id, score=40, status="COMPLETED", completed_at=DONE,
+            facet_scores=None, overtime=True,
+        ),
+    ]
+    return [
+        _scalar_result(candidate),
+        _scalar_result(package),
+        _scalar_result(corporate),
+        _scalars_result(assessments),
+        _scalars_result(progress),
+        _scalars_result([]),
+    ]
+
+
+def test_report_data_incomplete_after_deadline_releases_finished_modules(
+    app, corp_id, candidate_id, synthesis_stub
+):
+    """Deadline passed, 2/3 finalized: report released with Not started row + synthesis."""
+    synthesis_stub["result"] = CachedSynthesis(None, "missing", needs_refresh=True)
+    client = _client(
+        app,
+        _partial_fixture(
+            candidate_id, corp_id, close_time=datetime.now(timezone.utc) - timedelta(hours=1)
+        ),
+    )
+    body = client.get(f"/api/v1/candidates/{candidate_id}/report-data").json()
+
+    assert body["incomplete"] is True
+    assert body["total_assessments"] == 3
+    assert body["total_assessments_completed"] == 2
+    rows = {r["assessment_name"]: r for r in body["competency_breakdown"]}
+    assert rows["SQL"]["score"] == 80 and rows["SQL"]["scores_released"] is True
+    assert rows["Python"]["timed_out"] is True and rows["Python"]["scores_released"] is True
+    assert rows["Go"]["score"] is None
+    assert rows["Go"]["status"] == "NOT_STARTED"
+    assert rows["Go"]["status_note"] == "Not started"
+    # Synthesis is requested for the incomplete candidate (partial data).
+    assert synthesis_stub["calls"], "synthesis cache should be consulted"
+    assert body["synthesis_status"] == "generating"
+    assert synthesis_stub["refreshed"] == [candidate_id]
+
+
+def test_report_data_partial_before_deadline_stays_masked(
+    app, corp_id, candidate_id, synthesis_stub
+):
+    client = _client(
+        app,
+        _partial_fixture(
+            candidate_id, corp_id, close_time=datetime.now(timezone.utc) + timedelta(days=1)
+        ),
+    )
+    body = client.get(f"/api/v1/candidates/{candidate_id}/report-data").json()
+
+    assert body["incomplete"] is False
+    assert body["synthesis_status"] == "pending"
+    assert all(r["score"] is None for r in body["competency_breakdown"])
+    assert synthesis_stub["calls"] == []

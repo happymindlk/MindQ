@@ -20,6 +20,57 @@ from app.services.runner_payload import STRICT_GRACE_SECONDS
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def _no_portal_session(monkeypatch):
+    """Mock sessions script ``execute`` results; skip the telemetry lookup."""
+    monkeypatch.setattr(
+        "app.services.assessment_expiry.session_for_event", AsyncMock(return_value=None)
+    )
+
+
+@pytest.mark.asyncio
+async def test_module_timeout_inherits_portal_session_telemetry(monkeypatch):
+    """Worker-written MODULE_TIMEOUT rows carry the session id + device telemetry."""
+    started = NOW - timedelta(minutes=10)
+    portal = SimpleNamespace(
+        id=uuid4(),
+        device_id="dev-1",
+        ip_hash="a" * 64,
+        user_agent="Mozilla/5.0 ...",
+        ua_source="header",
+        device_type="desktop",
+        os_name="Windows",
+        os_version="11",
+        browser_name="Chrome",
+        browser_version="131.0.0",
+    )
+    lookup = AsyncMock(return_value=portal)
+    monkeypatch.setattr("app.services.assessment_expiry.session_for_event", lookup)
+    completed = SimpleNamespace(
+        started_at=started, completed_at=NOW, server_duration_seconds=600
+    )
+    monkeypatch.setattr(
+        "app.services.assessment_expiry.CandidateService.submit_test",
+        AsyncMock(return_value=(completed, False, "", "Timed Module")),
+    )
+    added: list = []
+    session = AsyncMock()
+    session.add = added.append
+    candidate = SimpleNamespace(id=uuid4(), corporate_id=uuid4())
+
+    assert await finalize_one_expired(session, candidate=candidate, assessment_id=uuid4())
+
+    lookup.assert_awaited_once_with(session, candidate.id, started)
+    (row,) = added
+    assert row.event_type == "MODULE_TIMEOUT"
+    assert row.session_id == portal.id
+    assert row.device_id == "dev-1"
+    assert row.ip_hash == portal.ip_hash
+    assert (row.device_type, row.os_name, row.os_version) == ("desktop", "Windows", "11")
+    assert (row.browser_name, row.browser_version) == ("Chrome", "131.0.0")
+    assert row.occurred_at == NOW and row.occurred_at.tzinfo is not None
+
+
 def _assessment(*, duration_seconds=180):
     return SimpleNamespace(
         id=uuid4(),

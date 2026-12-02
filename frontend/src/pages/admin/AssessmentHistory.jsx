@@ -26,6 +26,8 @@ import { adminApi, maskEmail } from '../../lib/adminApi';
 import { cachedQuery } from '../../lib/query-cache';
 import { formatDate } from '../../lib/format-date';
 import DeadlineLabel from '../../features/package-schedule/deadline-label';
+import ModuleProgressList from '../../features/candidate-progress/module-progress-list';
+import { completionLabel } from '../../lib/completion-labels';
 import ExtendDeadlineModal from '../../features/package-schedule/extend-deadline-modal';
 import { CORPORATES_QUERY_KEY } from './corporates/use-corporates';
 import { PACKAGES_QUERY_KEY } from './corporates/use-corporate-packages';
@@ -158,6 +160,15 @@ export default function AssessmentHistory() {
   const [search, setSearch] = useQueryParam('q');
   const [hrEmails, setHrEmails] = useState({});
   const [downloadingId, setDownloadingId] = useState(null);
+  const [expandedCandidates, setExpandedCandidates] = useState(() => new Set());
+  const toggleCandidateDetails = useCallback((id) => {
+    setExpandedCandidates((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
   const [deadlineTarget, setDeadlineTarget] = useState(null);
   const [resetTarget, setResetTarget] = useState(null);
   const [isResetting, setIsResetting] = useState(false);
@@ -585,7 +596,11 @@ export default function AssessmentHistory() {
                                     const status = pipelineStatus(cand);
                                     const score =
                                       cand.technical_score ?? cand.avg_score;
-                                    const completed = status === 'completed';
+                                    const canDownload =
+                                      status === 'completed' || Boolean(cand.report_available);
+                                    const modules = cand.assessments ?? [];
+                                    const detailsOpen = expandedCandidates.has(cand.id);
+                                    const detailsId = `history-modules-${cand.id}`;
                                     return (
                                       <li key={cand.id}>
                                         <div className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1.5 md:gap-2 ${gridCols} px-3 py-2.5 md:py-2 hover:bg-slate-100/70 dark:hover:bg-slate-900/80 transition-colors`}>
@@ -615,8 +630,28 @@ export default function AssessmentHistory() {
                                               {score != null ? `${score}%` : '-'}
                                             </span>
                                           )}
-                                          <span className="self-center">
+                                          <span className="self-center flex flex-col items-start gap-1">
                                             <StatusBadge status={status} />
+                                            {status === 'incomplete' && (
+                                              <span className="text-2xs text-slate-500 dark:text-slate-400">
+                                                {completionLabel(cand)}
+                                              </span>
+                                            )}
+                                            {modules.length > 0 && (
+                                              <button
+                                                type="button"
+                                                onClick={() => toggleCandidateDetails(cand.id)}
+                                                aria-expanded={detailsOpen}
+                                                aria-controls={detailsId}
+                                                className="inline-flex items-center gap-1 text-2xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                                              >
+                                                <ChevronDown
+                                                  aria-hidden="true"
+                                                  className={`w-3 h-3 transition-transform ${detailsOpen ? '' : '-rotate-90'}`}
+                                                />
+                                                {detailsOpen ? 'Hide details' : 'Details'}
+                                              </button>
+                                            )}
                                           </span>
                                           <span className="text-xs text-slate-500 dark:text-slate-400 self-center">
                                             <span className="md:hidden">Completed </span>
@@ -624,7 +659,7 @@ export default function AssessmentHistory() {
                                           </span>
                                           </div>
                                           <span className="col-start-2 row-start-1 md:col-start-auto md:row-start-auto self-center flex justify-end gap-0.5">
-                                            {completed && (
+                                            {canDownload && (
                                               <button
                                                 type="button"
                                                 title="Download Report"
@@ -670,6 +705,11 @@ export default function AssessmentHistory() {
                                             </button>
                                           </span>
                                         </div>
+                                        {detailsOpen && (
+                                          <div id={detailsId} className="px-3 pb-3">
+                                            <ModuleProgressList modules={modules} />
+                                          </div>
+                                        )}
                                       </li>
                                     );
                                   })}

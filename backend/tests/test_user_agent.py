@@ -155,3 +155,94 @@ def test_resolve_falls_back_to_client_hint():
 
 def test_resolve_without_request():
     assert resolve_user_agent(None) == UserAgentInfo()
+
+
+# --- Sec-CH-UA client hints ------------------------------------------------
+
+CHROME_WIN_UA = CASES[0][0]
+CH_CHROME = '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"'
+
+
+def test_client_hints_alone_fill_every_column():
+    """No User-Agent at all: low-entropy hints still give device/os/browser."""
+    info = resolve_user_agent(
+        _req(
+            {
+                "Sec-CH-UA": CH_CHROME,
+                "Sec-CH-UA-Mobile": "?0",
+                "Sec-CH-UA-Platform": '"macOS"',
+            }
+        )
+    )
+    assert info.source == "client_hint"
+    assert info.device_type == "desktop"
+    assert info.os_name == "Mac OS X"
+    assert info.browser_name == "Chrome"
+    assert info.browser_version == "131"
+
+
+def test_client_hints_mobile_android():
+    info = resolve_user_agent(
+        _req(
+            {
+                "Sec-CH-UA": '"Not)A;Brand";v="99", "Microsoft Edge";v="130", "Chromium";v="130"',
+                "Sec-CH-UA-Mobile": "?1",
+                "Sec-CH-UA-Platform": '"Android"',
+            }
+        )
+    )
+    assert (info.device_type, info.os_name, info.browser_name) == ("mobile", "Android", "Edge")
+
+
+@pytest.mark.parametrize(
+    ("platform_version", "expected"),
+    [('"15.0.0"', "11"), ('"13.0.0"', "11"), ('"10.0.0"', "10"), ('"0.3.0"', "10")],
+)
+def test_windows_platform_version_overrides_frozen_ua(platform_version, expected):
+    info = resolve_user_agent(
+        _req(
+            {
+                "User-Agent": CHROME_WIN_UA,
+                "Sec-CH-UA-Platform": '"Windows"',
+                "Sec-CH-UA-Platform-Version": platform_version,
+            }
+        )
+    )
+    assert info.source == "header"
+    assert info.os_name == "Windows"
+    assert info.os_version == expected
+    # UA-derived fields stay authoritative.
+    assert (info.browser_name, info.browser_version) == ("Chrome", "131.0.0")
+
+
+def test_platform_version_ignored_when_platform_disagrees_with_ua():
+    info = resolve_user_agent(
+        _req(
+            {
+                "User-Agent": CHROME_WIN_UA,
+                "Sec-CH-UA-Platform": '"Linux"',
+                "Sec-CH-UA-Platform-Version": '"6.5.0"',
+            }
+        )
+    )
+    assert (info.os_name, info.os_version) == ("Windows", "10")
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Sec-CH-UA": "garbage;;;", "Sec-CH-UA-Mobile": "maybe", "Sec-CH-UA-Platform": '""'},
+        {"Sec-CH-UA": "x" * 5000, "Sec-CH-UA-Platform": '"Unknown"'},
+        {"Sec-CH-UA-Platform-Version": '"abc"', "Sec-CH-UA-Platform": '"Windows"'},
+    ],
+)
+def test_malformed_client_hints_never_raise(headers):
+    info = resolve_user_agent(_req({"User-Agent": CHROME_WIN_UA, **headers}))
+    assert info.browser_name == "Chrome"
+    assert info.os_name == "Windows"
+    assert info.os_version == "10"
+
+
+def test_long_unknown_platform_is_capped():
+    info = resolve_user_agent(_req({"Sec-CH-UA-Platform": '"' + "Z" * 200 + '"'}))
+    assert info.os_name is not None and len(info.os_name) <= FIELD_MAX

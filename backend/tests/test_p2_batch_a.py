@@ -835,3 +835,38 @@ def test_jd_pdf_declared_content_length_over_cap_skips_reading():
         )
     assert res.status_code == 413
     read.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_current_candidate_exposes_verified_session_id(monkeypatch):
+    """Session-log rows link to the token ``sid`` only after it is verified."""
+    from fastapi import HTTPException
+
+    from app import auth
+    from app.models.candidate_session import SESSION_ACTIVE, SESSION_LOGGED_OUT
+    from app.services.session_log import REQUEST_SESSION_ID_ATTR, request_session_id
+
+    candidate = SimpleNamespace(id=uuid4())
+    sid = uuid4()
+    monkeypatch.setattr(
+        auth.CandidateService, "get_candidate", AsyncMock(return_value=candidate)
+    )
+    monkeypatch.setattr(auth, "touch_last_seen_throttled", AsyncMock(return_value=False))
+    monkeypatch.setattr(auth, "touch_session_throttled", AsyncMock(return_value=False))
+    token = auth.issue_candidate_token(
+        SimpleNamespace(id=candidate.id, corporate_id=uuid4(), package_id=uuid4()), sid
+    )
+
+    state = AsyncMock(return_value=(candidate.id, SESSION_ACTIVE, None))
+    monkeypatch.setattr(auth, "get_session_state", state)
+    request = SimpleNamespace(state=SimpleNamespace())
+    await auth.get_current_candidate(request, authorization=f"Bearer {token}", db=AsyncMock())
+    assert request_session_id(request) == sid
+
+    state.return_value = (candidate.id, SESSION_LOGGED_OUT, None)
+    request = SimpleNamespace(state=SimpleNamespace())
+    with pytest.raises(HTTPException):
+        await auth.get_current_candidate(
+            request, authorization=f"Bearer {token}", db=AsyncMock()
+        )
+    assert not hasattr(request.state, REQUEST_SESSION_ID_ATTR)

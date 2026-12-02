@@ -58,6 +58,13 @@ from app.schemas.question_payload import (
     DEFAULT_TOP_DISCLAIMER_TEXT,
 )
 from app.services.jd_scoring import evaluation_is_ok
+from app.services.package_completion import (
+    candidate_completion,
+    load_module_progress,
+    module_display_status,
+    package_deadline_passed,
+    report_eligible,
+)
 from app.services.runner_payload import build_runner_payload
 from app.services.package_generator import (
     _mint_access_code,
@@ -429,54 +436,82 @@ async def _latest_published_for(
     return resolved
 
 
+_PIPELINE_LABELS = {
+    "invited": "pending",
+    "in_progress": "scoring",
+    "completed": "completed",
+    "incomplete": "incomplete",
+}
+
+
 def pipeline_status(
     *,
     completed: int,
     total: int,
     logged_in: bool,
     evaluated: bool,
+    deadline_passed: bool = False,
+    has_running_timer: bool = False,
 ) -> str:
-    """Map progress counts to Pending / Scoring / Completed.
+    """Map progress counts to Pending / Scoring / Completed / Incomplete.
 
     Package completion is based only on module submits. Report synthesis /
     PDF compilation failures must not keep a finished candidate in Scoring.
 
     Args:
-        completed: Completed assessment count.
+        completed: Completed assessment count (time-up attempts included).
         total: Assessments in the package.
         logged_in: Whether the candidate has entered the portal.
         evaluated: Whether a usable report synthesis has been stored
             (informational for logs/UI; does not gate Completed).
+        deadline_passed: Whether the package ``close_time`` has passed.
+        has_running_timer: A timed attempt is still counting down.
 
     Returns:
-        One of ``pending``, ``scoring``, ``completed``.
+        One of ``pending``, ``scoring``, ``completed``, ``incomplete``.
     """
-    if total > 0 and completed >= total:
-        return "completed"
-    if completed > 0 or logged_in:
-        return "scoring"
-    return "pending"
+    return _PIPELINE_LABELS[
+        candidate_completion(
+            completed=completed,
+            total=total,
+            logged_in=logged_in,
+            deadline_passed=deadline_passed,
+            has_running_timer=has_running_timer,
+        )
+    ]
 
 
-def client_status(*, completed: int, total: int, logged_in: bool) -> ClientCandidateStatus:
-    """Map progress counts to the HR-facing Invited / In Progress / Completed.
+def client_status(
+    *,
+    completed: int,
+    total: int,
+    logged_in: bool,
+    deadline_passed: bool = False,
+    has_running_timer: bool = False,
+) -> ClientCandidateStatus:
+    """Map progress counts to the HR-facing Invited / In Progress / Completed / Incomplete.
 
     Unlike ``pipeline_status`` this does not wait for the report synthesis:
-    HR sees Completed as soon as every assessment is submitted.
+    HR sees Completed as soon as every assessment is submitted, and
+    Incomplete once the package deadline passes with modules unfinished.
 
     Args:
-        completed: Completed assessment count.
+        completed: Completed assessment count (time-up attempts included).
         total: Assessments in the package (0 for an empty package).
         logged_in: Whether the candidate has entered the portal.
+        deadline_passed: Whether the package ``close_time`` has passed.
+        has_running_timer: A timed attempt is still counting down.
 
     Returns:
-        One of ``invited``, ``in_progress``, ``completed``.
+        One of ``invited``, ``in_progress``, ``completed``, ``incomplete``.
     """
-    if total > 0 and completed >= total:
-        return "completed"
-    if completed > 0 or logged_in:
-        return "in_progress"
-    return "invited"
+    return candidate_completion(
+        completed=completed,
+        total=total,
+        logged_in=logged_in,
+        deadline_passed=deadline_passed,
+        has_running_timer=has_running_timer,
+    )
 
 
 @dataclass(frozen=True)
@@ -1624,8 +1659,11 @@ class ClientPackageService:
             )
         ).scalars().all()
         titles = {p.id: p.title for p in packages}
+        closed = {p.id: package_deadline_passed(p) for p in packages}
+        close_times = {p.id: getattr(p, "close_time", None) for p in packages}
 
         agg = await _candidate_aggregates(session, list(candidates))
+        modules = await load_module_progress(session, list(candidates), close_times)
 
         rows: list[ClientPipelineRow] = []
         for cand in candidates:
@@ -1636,6 +1674,8 @@ class ClientPackageService:
                 total=total,
                 logged_in=bool(cand.logged_in_at),
                 evaluated=cand.id in agg.evaluated,
+                deadline_passed=closed.get(cand.package_id, False),
+                has_running_timer=modules.has_running_timer(cand.id),
             )
             tech_score = agg.avg_score.get(cand.id)
             package_done = total > 0 and completed >= total
@@ -1661,11 +1701,12 @@ class ClientPackageService:
     async def get_package_completed_candidates(
         session: AsyncSession, package_id: UUID, corporate_id: UUID
     ) -> tuple[Package, list[Candidate]]:
-        """Load a tenant-owned published package and its completed candidates.
+        """Load a tenant-owned published package and its report-ready candidates.
 
-        Completion matches the dashboard ``report_available`` rule: every
-        assessment in the package is submitted. Cross-tenant or unpublished
-        packages are indistinguishable from missing ones (``LookupError``).
+        Matches the dashboard ``report_available`` rule: every assessment is
+        submitted, or the package deadline passed and at least one module was
+        finalized (Incomplete). Cross-tenant or unpublished packages are
+        indistinguishable from missing ones (``LookupError``).
 
         Args:
             session: Async database session.
@@ -1706,17 +1747,27 @@ class ClientPackageService:
             return package, []
 
         agg = await _candidate_aggregates(session, list(candidates), [package_id])
-        completed = [
-            cand
-            for cand in candidates
-            if client_status(
-                completed=agg.completed.get(cand.id, 0),
+        closed = package_deadline_passed(package)
+        modules = (
+            await load_module_progress(
+                session, list(candidates), {package_id: package.close_time}
+            )
+            if closed
+            else None
+        )
+        ready: list[Candidate] = []
+        for cand in candidates:
+            completed = agg.completed.get(cand.id, 0)
+            status = client_status(
+                completed=completed,
                 total=agg.total_for(cand),
                 logged_in=bool(cand.logged_in_at),
+                deadline_passed=closed,
+                has_running_timer=bool(modules and modules.has_running_timer(cand.id)),
             )
-            == "completed"
-        ]
-        return package, completed
+            if report_eligible(status, completed):
+                ready.append(cand)
+        return package, ready
 
     @staticmethod
     async def get_client_dashboard(
@@ -1774,6 +1825,12 @@ class ClientPackageService:
         ).scalars().all()
 
         agg = await _candidate_aggregates(session, list(candidates), package_ids)
+        closed = {p.id: package_deadline_passed(p) for p in packages}
+        modules = await load_module_progress(
+            session,
+            list(candidates),
+            {p.id: getattr(p, "close_time", None) for p in packages},
+        )
 
         by_package: dict[UUID, list[ClientDashboardCandidate]] = {
             pid: [] for pid in package_ids
@@ -1782,9 +1839,13 @@ class ClientPackageService:
             total = agg.total_for(cand)
             completed = agg.completed.get(cand.id, 0)
             status = client_status(
-                completed=completed, total=total, logged_in=bool(cand.logged_in_at)
+                completed=completed,
+                total=total,
+                logged_in=bool(cand.logged_in_at),
+                deadline_passed=closed.get(cand.package_id, False),
+                has_running_timer=modules.has_running_timer(cand.id),
             )
-            done = status == "completed"
+            ready = report_eligible(status, completed)
             by_package[cand.package_id].append(
                 ClientDashboardCandidate(
                     candidate_id=cand.id,
@@ -1794,8 +1855,9 @@ class ClientPackageService:
                     raw_score=agg.avg_score.get(cand.id),
                     completed_assessments=completed,
                     total_assessments=total,
-                    report_available=done,
-                    report_path=f"/client/candidates/{cand.id}" if done else None,
+                    report_available=ready,
+                    report_path=f"/client/candidates/{cand.id}" if ready else None,
+                    assessments=[m.as_dict() for m in modules.for_candidate(cand.id)],
                 )
             )
 
@@ -1810,8 +1872,10 @@ class ClientPackageService:
                     target_role=pkg.target_role,
                     close_time=getattr(pkg, "close_time", None),
                     candidate_path=f"/portal?code={pkg.access_code}",
+                    deadline_passed=closed.get(pkg.id, False),
                     total_invited=len(rows),
                     total_completed=sum(1 for r in rows if r.status == "completed"),
+                    total_incomplete=sum(1 for r in rows if r.status == "incomplete"),
                     candidates=rows,
                 )
             )
@@ -1877,7 +1941,22 @@ class ClientPackageService:
 
         completed = sum(1 for p in progress_rows if p.status == "COMPLETED")
         total = len(assessments)
-        scores_released = total > 0 and completed == total
+        close_time = getattr(package, "close_time", None)
+        modules = await load_module_progress(
+            session, [candidate], {candidate.package_id: close_time}
+        )
+        module_by_id = {m.assessment_id: m for m in modules.for_candidate(candidate.id)}
+        status = pipeline_status(
+            completed=completed,
+            total=total,
+            logged_in=bool(candidate.logged_in_at),
+            evaluated=False,
+            deadline_passed=package_deadline_passed(package),
+            has_running_timer=modules.has_running_timer(candidate.id),
+        )
+        # After the deadline an Incomplete candidate's finalized modules are
+        # released one by one; unstarted ones stay masked as Not started.
+        scores_released = report_eligible(status, completed)
 
         technical_assessments: list[ClientScorecardAssessment] = []
         scores: list[float] = []
@@ -1886,15 +1965,22 @@ class ClientPackageService:
                 continue
             prog = progress_by_id.get(assessment.id)
             raw_score = float(prog.score) if prog and prog.score is not None else None
-            score = raw_score if scores_released else None
+            finalized = bool(prog and prog.status == "COMPLETED")
+            score = raw_score if scores_released and finalized else None
             if score is not None:
                 scores.append(score)
+            module = module_by_id.get(assessment.id)
             technical_assessments.append(
                 ClientScorecardAssessment(
                     id=assessment.id,
                     title=assessment.title,
                     module_kind=TECHNICAL,
                     status=prog.status if prog else "NOT_STARTED",
+                    display_status=(
+                        module.status if module else module_display_status(prog, close_time)
+                    ),
+                    answered_questions=module.answered_questions if module else 0,
+                    total_questions=module.total_questions if module else 0,
                     score=score,
                     completed_at=prog.completed_at if prog else None,
                 )
@@ -1927,12 +2013,7 @@ class ClientPackageService:
             full_name=candidate.full_name,
             email=candidate.email,
             package_title=package.title if package else "",
-            pipeline_status=pipeline_status(
-                completed=completed,
-                total=total,
-                logged_in=bool(candidate.logged_in_at),
-                evaluated=evaluated,
-            ),
+            pipeline_status=status,
             avg_score=round(sum(scores) / len(scores), 1) if scores else None,
             summary=summary if isinstance(summary, str) else None,
             assessments=technical_assessments,

@@ -221,6 +221,24 @@ class BlindReviewResponse(BaseModel):
     questions: list[ReviewQuestion] = Field(default_factory=list)
 
 
+ModuleDisplayStatus = Literal["completed", "time_up", "in_progress", "not_started"]
+
+
+class CandidateModuleProgress(BaseModel):
+    """Per-module status and question progress for HR / Admin views.
+
+    ``time_up`` is a finalized attempt that ran out of time; it counts toward
+    ``completed_assessments`` like ``completed``.
+    """
+
+    assessment_id: UUID
+    title: str
+    position: int = 0
+    status: ModuleDisplayStatus = "not_started"
+    answered_questions: int = 0
+    total_questions: int = 0
+
+
 class ClientScorecardAssessment(BaseModel):
     """Sanitized per-assessment row for the HR client portal."""
 
@@ -228,6 +246,9 @@ class ClientScorecardAssessment(BaseModel):
     title: str
     module_kind: str
     status: str | None = None
+    display_status: ModuleDisplayStatus | None = None
+    answered_questions: int = 0
+    total_questions: int = 0
     score: float | None = None
     completed_at: datetime | None = None
 
@@ -263,7 +284,7 @@ class ClientPipelineRow(BaseModel):
     completed_at: datetime | None = None
 
 
-ClientCandidateStatus = Literal["invited", "in_progress", "completed"]
+ClientCandidateStatus = Literal["invited", "in_progress", "completed", "incomplete"]
 
 
 class ClientCorporate(BaseModel):
@@ -295,6 +316,7 @@ class ClientDashboardCandidate(BaseModel):
     total_assessments: int = 0
     report_available: bool = False
     report_path: str | None = None
+    assessments: list[CandidateModuleProgress] = Field(default_factory=list)
 
 
 class ClientDashboardPackage(BaseModel):
@@ -306,8 +328,10 @@ class ClientDashboardPackage(BaseModel):
     target_role: str | None = None
     close_time: datetime | None = None
     candidate_path: str
+    deadline_passed: bool = False
     total_invited: int = 0
     total_completed: int = 0
+    total_incomplete: int = 0
     candidates: list[ClientDashboardCandidate] = Field(default_factory=list)
 
 
@@ -659,6 +683,12 @@ class AdminCandidateOverviewRow(BaseModel):
     avg_score: float | None = None
     evaluated: bool = False
     completed_at: datetime | None = None
+    # Deadline-aware status (pending / scoring / completed / incomplete); set
+    # when the list is filtered by package so ``close_time`` is known.
+    pipeline_status: str | None = None
+    deadline_passed: bool = False
+    report_available: bool = False
+    assessments: list[CandidateModuleProgress] = Field(default_factory=list)
 
 
 class AdminPackageOverviewRow(BaseModel):
@@ -745,6 +775,9 @@ class AdminScorecardProgress(BaseModel):
 
     assessment_id: UUID
     status: str | None = None
+    display_status: ModuleDisplayStatus | None = None
+    answered_questions: int = 0
+    total_questions: int = 0
     score: float | None = None
     completed_at: datetime | None = None
 

@@ -132,7 +132,7 @@ function NarrativeSkeleton({ lines, label }) {
 
 /**
  * @typedef {{ name: string, mean: number | null, positionPct: number | null, band: string | null }} SubscaleRow
- * @typedef {{ category: string, assessmentName: string, score: number | null, displayScore: string | null, band: string | null, scoreKind: string | null, summary: string, subscales: SubscaleRow[], timedOut: boolean, statusNote: string | null }} BreakdownRow
+ * @typedef {{ category: string, assessmentName: string, score: number | null, displayScore: string | null, band: string | null, scoreKind: string | null, summary: string, subscales: SubscaleRow[], timedOut: boolean, notStarted: boolean, statusNote: string | null }} BreakdownRow
  * @typedef {{ category: string, average: number | null, rows: BreakdownRow[], summary: string | null }} CategoryGroup
  */
 
@@ -185,6 +185,22 @@ function toBreakdownRows(raw) {
         : null;
       const timedOut =
         item.timed_out === true || String(item.status || '').toUpperCase() === 'TIMED_OUT';
+      // After the deadline: never-started modules are listed with a label, no bar.
+      if (!timedOut && String(item.status || '').toUpperCase() === 'NOT_STARTED') {
+        return {
+          category: String(item.category || 'Technical'),
+          assessmentName,
+          score: null,
+          displayScore: null,
+          band: null,
+          scoreKind: null,
+          summary: '',
+          subscales: [],
+          timedOut: false,
+          notStarted: true,
+          statusNote: null,
+        };
+      }
       const statusNote =
         item.status_note != null && String(item.status_note).trim()
           ? String(item.status_note).trim()
@@ -207,6 +223,7 @@ function toBreakdownRows(raw) {
         summary: String(item.performance_summary || '').trim(),
         subscales,
         timedOut,
+        notStarted: false,
         statusNote,
       };
     })
@@ -255,10 +272,15 @@ function toViewModel(data) {
       : null;
   // Prefer the rendered module count so the header never disagrees with the cards.
   const reportedCompleted = asNumber(data.total_assessments_completed);
+  const finishedRows = breakdown.filter((row) => !row.notStarted);
+  const incomplete = data.incomplete === true;
+  const totalAssessments = Math.max(0, asNumber(data.total_assessments) ?? 0);
   const totalCompleted =
-    breakdown.length > 0
-      ? breakdown.length
-      : Math.max(0, reportedCompleted ?? 0);
+    incomplete && reportedCompleted != null
+      ? Math.max(0, reportedCompleted)
+      : finishedRows.length > 0
+        ? finishedRows.length
+        : Math.max(0, reportedCompleted ?? 0);
 
   return {
     companyName: String(data.company_name || '').trim(),
@@ -266,6 +288,11 @@ function toViewModel(data) {
     candidateEmail: String(data.candidate_email || '—'),
     targetRole: data.target_role ? String(data.target_role) : '—',
     totalCompleted,
+    totalAssessments,
+    completionLabel:
+      incomplete && totalAssessments > 0
+        ? `Incomplete - ${totalCompleted} / ${totalAssessments} assessments completed`
+        : null,
     scoreCards: [],
     summary,
     synthesisStatus: typeof data.synthesis_status === 'string' ? data.synthesis_status : 'pending',
@@ -297,6 +324,7 @@ function CategoryBreakdown({ group }) {
                 {row.timedOut && (
                   <span className="mq-timed-out-badge">Timed Out / Incomplete</span>
                 )}
+                {row.notStarted && <span className="mq-not-started-badge">Not started</span>}
               </span>
               {row.score != null ? <ScoreBar score={row.score} /> : <span />}
               <span className="mq-score-value">{formatRowValue(row)}</span>
@@ -388,7 +416,14 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
                 </div>
                 <div>
                   <dt>Assessments completed</dt>
-                  <dd>{vm.totalCompleted}</dd>
+                  {vm.completionLabel ? (
+                    <dd>
+                      {vm.totalCompleted} / {vm.totalAssessments}
+                      <span className="mq-incomplete-label">{vm.completionLabel}</span>
+                    </dd>
+                  ) : (
+                    <dd>{vm.totalCompleted}</dd>
+                  )}
                 </div>
               </dl>
             </header>

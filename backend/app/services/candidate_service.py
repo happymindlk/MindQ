@@ -1687,11 +1687,48 @@ class CandidateService:
         )
 
     @staticmethod
+    async def is_report_ready(session: AsyncSession, candidate: Candidate) -> bool:
+        """True when the package is complete, or the deadline passed with ≥1 module done.
+
+        Matches ``package_completion.report_eligible`` so an Incomplete
+        candidate's report synthesis is generated from the finalized modules.
+
+        Args:
+            session: Async database session.
+            candidate: Candidate being reported on.
+
+        Returns:
+            Whether report synthesis may run.
+        """
+        from app.services.package_completion import deadline_passed
+
+        if await CandidateService.is_package_complete(session, candidate):
+            return True
+        close_time = (
+            await session.execute(
+                select(Package.close_time).where(Package.id == candidate.package_id)
+            )
+        ).scalar_one_or_none()
+        if not deadline_passed(close_time):
+            return False
+        done = (
+            await session.execute(
+                select(func.count())
+                .select_from(CandidateProgress)
+                .where(
+                    CandidateProgress.candidate_id == candidate.id,
+                    CandidateProgress.status == COMPLETED_STATUS,
+                )
+            )
+        ).scalar_one()
+        return int(done or 0) >= 1
+
+    @staticmethod
     async def evaluate_jd_if_package_complete(session: AsyncSession, candidate: Candidate) -> None:
-        """Score JD fit when the package is fully submitted (used by background jobs)."""
+        """Score JD fit when the package is fully submitted, or closed with partial progress."""
         from app.services.jd_scoring import JdScoringService
 
-        if not await CandidateService.is_package_complete(session, candidate):
+        if not await CandidateService.is_report_ready(session, candidate):
             return
 
         assessments = (

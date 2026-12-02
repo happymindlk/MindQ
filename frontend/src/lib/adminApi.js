@@ -484,9 +484,11 @@ export function exportCandidatesCsv(candidates) {
   window.URL.revokeObjectURL(url);
 }
 
-// Derive a coarse status label from the overview counts.
+// Derive a coarse status label from the overview counts. The server marks
+// `pipeline_status: 'incomplete'` once the package deadline passes.
 export function candidateStatus(c) {
   if (c.total_assessments > 0 && c.completed_assessments >= c.total_assessments) return 'completed';
+  if (c.pipeline_status === 'incomplete') return 'incomplete';
   if (c.completed_assessments > 0 || c.logged_in_at) return 'in_progress';
   return 'not_started';
 }

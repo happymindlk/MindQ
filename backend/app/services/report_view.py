@@ -176,6 +176,30 @@ def _to_breakdown_rows(raw: Any) -> list[dict[str, Any]]:
                 else None
             )
         )
+        not_started = (
+            not timed_out
+            and str(item.get("status") or "").upper() == "NOT_STARTED"
+        )
+        if not_started:
+            # After the deadline: list the module with a "Not started" label
+            # and no score bar (never rendered as a 0% bar).
+            rows.append(
+                {
+                    "category": str(item.get("category") or "Technical"),
+                    "assessment_name": assessment_name,
+                    "score": None,
+                    "display_score": None,
+                    "band": None,
+                    "bar_width": 0.0,
+                    "value_label": None,
+                    "summary": "",
+                    "subscales": [],
+                    "timed_out": False,
+                    "not_started": True,
+                    "status_note": None,
+                }
+            )
+            continue
         if not timed_out and score is None and not display_score and not parsed_subscales:
             continue
         if timed_out and score is None and not display_score:
@@ -226,6 +250,7 @@ def _to_breakdown_rows(raw: Any) -> list[dict[str, Any]]:
                     for facet in subscales
                 ],
                 "timed_out": timed_out,
+                "not_started": False,
                 "status_note": status_note,
             }
         )
@@ -285,11 +310,17 @@ def build_report_view(report: dict[str, Any]) -> dict[str, Any]:
     breakdown = _to_breakdown_rows(report.get("competency_breakdown"))
     summary = str(report.get("executive_summary") or "").strip() or None
     reported_completed = as_number(report.get("total_assessments_completed"))
+    finished_rows = [row for row in breakdown if not row.get("not_started")]
     total_completed = (
-        len(breakdown)
-        if breakdown
+        len(finished_rows)
+        if finished_rows
         else max(0, int(reported_completed or 0))
     )
+    total_assessments = max(0, int(as_number(report.get("total_assessments")) or 0))
+    incomplete = report.get("incomplete") is True
+    if incomplete and reported_completed is not None:
+        # The API already counts finalized (released) modules only.
+        total_completed = max(0, int(reported_completed))
     customs: list[dict[str, Any]] = []
     for index, raw in enumerate(report.get("custom_questions") or []):
         if not isinstance(raw, dict):
@@ -321,6 +352,13 @@ def build_report_view(report: dict[str, Any]) -> dict[str, Any]:
         "candidate_email": str(report.get("candidate_email") or "—"),
         "target_role": str(report.get("target_role") or "—") if report.get("target_role") else "—",
         "total_completed": total_completed,
+        "total_assessments": total_assessments,
+        "incomplete": incomplete,
+        "completion_label": (
+            f"Incomplete - {total_completed} / {total_assessments} assessments completed"
+            if incomplete and total_assessments
+            else None
+        ),
         "summary": summary,
         "synthesis_status": str(report.get("synthesis_status") or "pending"),
         "strengths": _as_list(report.get("strengths")),

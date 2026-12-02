@@ -50,6 +50,8 @@ from app.services.scoring import (
 
 TIMED_OUT_STATUS = "TIMED_OUT"
 TIMED_OUT_BAND = "Timed Out / Incomplete"
+NOT_STARTED_STATUS = "NOT_STARTED"
+NOT_STARTED_NOTE = "Not started"
 TIMED_OUT_NOTE = (
     "Candidate ran out of time before completing all items. "
     "Displayed score reflects attempted responses only."
@@ -473,15 +475,21 @@ def _module_timed_out(prog: CandidateProgress | None, completeness: Mapping[str,
 def package_scores_released(
     assessments: Sequence[Assessment],
     progresses: Iterable[CandidateProgress],
+    *,
+    package_closed: bool = False,
 ) -> bool:
-    """True only when every package assessment is marked COMPLETED.
+    """True when every package assessment is finalized, or the deadline passed.
 
     Timed-out finals still store ``COMPLETED`` on the progress row (with
-    ``overtime=True``); both count as finalized for score release.
+    ``overtime=True``); both count as finalized for score release. After the
+    package ``close_time`` an Incomplete candidate's report is released as
+    soon as at least one module is finalized; each unfinalized module stays
+    masked on its own outcome.
 
     Args:
         assessments: Package assessments.
         progresses: Candidate progress rows.
+        package_closed: Whether the package deadline has passed.
 
     Returns:
         Whether HR/admin numerical scores may be released.
@@ -489,10 +497,13 @@ def package_scores_released(
     if not assessments:
         return False
     progress_by_id = {p.assessment_id: p for p in progresses}
-    return all(
+    finalized = [
         _is_attempt_finalized(_progress_status(progress_by_id.get(assessment.id)))
         for assessment in assessments
-    )
+    ]
+    if all(finalized):
+        return True
+    return package_closed and any(finalized)
 
 
 def build_module_outcomes(
@@ -500,18 +511,23 @@ def build_module_outcomes(
     progresses: Iterable[CandidateProgress],
     responses: Iterable[CandidateResponse],
     catalog_categories: Mapping[UUID, str | None],
+    *,
+    package_closed: bool = False,
 ) -> list[ModuleOutcome]:
     """Resolve package assessments into report outcomes.
 
     Numerical scores, subscales, and bands are released only when every
     assessment in the package is ``COMPLETED``. Until then, modules are still
     listed with status indicators but score fields are masked as ``null``.
+    After the package deadline (``package_closed``) finalized modules are
+    released individually and never-started ones are marked ``NOT_STARTED``.
 
     Args:
         assessments: Package assessments in display order.
         progresses: Candidate progress rows.
         responses: Candidate response rows.
         catalog_categories: Output of ``load_catalog_categories``.
+        package_closed: Whether the package ``close_time`` has passed.
 
     Returns:
         Outcomes in assessment order, keyed ``A1``…``An``.
@@ -522,11 +538,15 @@ def build_module_outcomes(
     for row in responses:
         responses_by_assessment.setdefault(row.assessment_id, {})[str(row.question_id)] = row.response
 
-    released = package_scores_released(assessments, progress_rows)
+    released = package_scores_released(
+        assessments, progress_rows, package_closed=package_closed
+    )
     outcomes: list[ModuleOutcome] = []
     for assessment in assessments:
         prog = progress_by_id.get(assessment.id)
         status = _progress_status(prog)
+        if package_closed and status == "PENDING":
+            status = NOT_STARTED_STATUS
         category = resolve_category(
             assessment.module_kind,
             catalog_categories.get(assessment.global_module_id)
@@ -781,8 +801,11 @@ def build_category_summaries(
     Returns:
         Pillar summaries in category order.
     """
-    outcome_list = list(outcomes)
-    if outcome_list and not all(o.scores_released for o in outcome_list):
+    # Only released modules feed pillar summaries. Before the deadline release
+    # is all-or-nothing; after it, an Incomplete report summarises what was
+    # finalized and skips Not started modules.
+    outcome_list = [o for o in outcomes if o.scores_released]
+    if not outcome_list:
         return []
     prose = synthesis.summaries_by_category() if synthesis else {}
     summaries: list[CategorySummaryItem] = []
@@ -855,7 +878,13 @@ def build_competency_breakdown(
                 status=TIMED_OUT_STATUS if timed_out else o.status,
                 scores_released=o.scores_released,
                 timed_out=timed_out,
-                status_note=TIMED_OUT_NOTE if timed_out and o.scores_released else None,
+                status_note=(
+                    TIMED_OUT_NOTE
+                    if timed_out and o.scores_released
+                    else NOT_STARTED_NOTE
+                    if o.status == NOT_STARTED_STATUS
+                    else None
+                ),
             )
         )
     return rows

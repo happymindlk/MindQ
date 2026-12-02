@@ -641,3 +641,65 @@ def test_mindq_report_has_no_fit_or_recommendation_fields() -> None:
     } <= fields
     assert "risks_and_antipatterns" not in fields
     assert not any("fit" in f or "recommendation" in f for f in fields)
+
+
+# --- Incomplete after the package deadline -------------------------------------
+
+
+def test_closed_package_releases_finalized_modules_and_marks_not_started() -> None:
+    """Deadline passed with 2/4: finalized + time-up scores shown, rest Not started."""
+    done = _assessment("SQL")
+    timed_out = _assessment("Python")
+    never = _assessment("Go")
+    abandoned = _assessment("Rust")
+    progresses = [
+        _progress(done, score=62.5),
+        _progress(timed_out, score=40.0, overtime=True),
+        _progress(abandoned, status="IN_PROGRESS"),
+    ]
+    outcomes = build_module_outcomes(
+        [done, timed_out, never, abandoned], progresses, [], {}, package_closed=True
+    )
+
+    by_title = {o.title: o for o in outcomes}
+    assert by_title["SQL"].scores_released and by_title["SQL"].score == 62.5
+    assert by_title["Python"].scores_released and by_title["Python"].timed_out
+    assert by_title["Go"].scores_released is False
+    assert by_title["Go"].status == "NOT_STARTED"
+    assert by_title["Rust"].scores_released is False
+    assert by_title["Rust"].status == "IN_PROGRESS"
+
+    rows = build_competency_breakdown(
+        outcomes, performance_summaries("Ada Doe", outcomes, None)
+    )
+    not_started = next(r for r in rows if r.assessment_name == "Go")
+    assert not_started.score is None
+    assert not_started.status == "NOT_STARTED"
+    assert not_started.status_note == "Not started"
+    # Gemini only ever sees finalized, released modules.
+    assert {r["assessment_name"] for r in prompt_assessments(outcomes)} == {"SQL", "Python"}
+
+
+def test_open_package_with_partial_completion_still_masks_every_score() -> None:
+    done = _assessment("SQL")
+    never = _assessment("Go")
+    outcomes = build_module_outcomes(
+        [done, never], [_progress(done, score=62.5)], [], {}, package_closed=False
+    )
+    assert all(o.scores_released is False for o in outcomes)
+    assert outcomes[1].status == "PENDING"
+    assert prompt_assessments(outcomes) == []
+
+
+def test_closed_package_with_nothing_finalized_releases_nothing() -> None:
+    never = _assessment("Go")
+    outcomes = build_module_outcomes([never], [], [], {}, package_closed=True)
+    assert outcomes[0].scores_released is False
+    assert outcomes[0].status == "NOT_STARTED"
+
+
+def test_category_summaries_cover_released_modules_of_incomplete_report() -> None:
+    released = _outcome("Big Five", "personality", 70.0, score_kind="traits", subscales=({"name": "O"},))
+    masked = _outcome("Logic", "cognitive", None, key="A2", scores_released=False, status="NOT_STARTED")
+    summaries = build_category_summaries("Ada Doe", [released, masked], None)
+    assert [s.category for s in summaries] == ["Personality"]

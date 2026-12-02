@@ -44,6 +44,11 @@ function PackageAccordion({ pkg, open, onToggle, companyName }) {
             <span className="font-semibold text-foreground">{pkg.total_completed}</span>
             {' / '}
             {pkg.total_invited} Completed
+            {pkg.total_incomplete > 0 && (
+              <span className="ml-2 text-rose-700 dark:text-rose-300">
+                {pkg.total_incomplete} Incomplete
+              </span>
+            )}
           </span>
         </div>
       </button>
