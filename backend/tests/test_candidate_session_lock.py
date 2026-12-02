@@ -33,7 +33,10 @@ from app.services.candidate_session_lock import (
     enforce_device_login,
     is_active_session,
 )
-from app.services.candidate_sessions import CONCURRENT_SESSION_DETAIL
+from app.services.candidate_sessions import (
+    CONCURRENT_SESSION_DETAIL,
+    SESSION_INACTIVITY_MINUTES,
+)
 from app.services.session_log import CONCURRENT_LOGIN_BLOCKED, LOGIN, LOGOUT
 from tests.session_fakes import install_fake_sessions
 
@@ -65,6 +68,30 @@ SAFARI_IPHONE = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
     "(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
 )
+MAC_SAFARI = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/17.5 Safari/605.1.15"
+)
+MAC_CHROME = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+# iPadOS Safari "Request Desktop Website" (default on iPad) is identical to Mac Safari.
+IPAD_DESKTOP_SAFARI = MAC_SAFARI
+IPAD_DESKTOP_CHROME = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1"
+)
+IPAD_CLASSIC = (
+    "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+)
+ANDROID_CHROME = (
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+)
+#: Longer than the old 3-minute window, well inside the 90-minute inactivity limit.
+SHORT_IDLE = timedelta(minutes=10)
 
 
 class _FakeSession:
@@ -342,11 +369,131 @@ async def test_second_device_blocked_by_in_progress_assessment_even_if_idle(
 
 
 @pytest.mark.asyncio
+async def test_second_device_blocked_after_short_idle(async_client, _otp_login_env):
+    """Regression: an idle dashboard (no heartbeat) must not release the lock."""
+    state = _otp_login_env
+    first = await _login(async_client, "device-a", MAC_SAFARI)
+    first_sid = _sid(first.json()["token"])
+    state["sessions"].age(first_sid, SHORT_IDLE)
+
+    second = await _login(async_client, "device-b", IPAD_DESKTOP_SAFARI)
+    assert second.status_code == 409
+    assert second.json()["detail"] == CONCURRENT_SESSION_DETAIL
+    assert state["sessions"].rows[first_sid].session_status == SESSION_ACTIVE
+
+
+@pytest.mark.asyncio
+async def test_expired_session_does_not_block(async_client, _otp_login_env):
+    state = _otp_login_env
+    first = await _login(async_client, "device-a")
+    old_sid = _sid(first.json()["token"])
+    state["sessions"].rows[old_sid].expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+
+    second = await _login(async_client, "device-b")
+    assert second.status_code == 200
+    assert state["sessions"].rows[old_sid].session_status == SESSION_SUPERSEDED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("idle", [timedelta(0), SHORT_IDLE], ids=["immediate", "idle-10m"])
+@pytest.mark.parametrize(
+    "first_ua,second_ua,second_type",
+    [
+        (MAC_SAFARI, IPAD_DESKTOP_SAFARI, "desktop"),
+        (MAC_CHROME, IPAD_DESKTOP_CHROME, "tablet"),
+        (MAC_SAFARI, IPAD_CLASSIC, "tablet"),
+        (IPAD_DESKTOP_SAFARI, MAC_SAFARI, "desktop"),
+        (IPAD_CLASSIC, MAC_CHROME, "desktop"),
+        (CHROME_WIN, ANDROID_CHROME, "mobile"),
+    ],
+    ids=[
+        "mac-safari->ipad-desktop-safari",
+        "mac-chrome->ipad-desktop-chrome",
+        "mac->ipad-classic",
+        "ipad-desktop->mac",
+        "ipad-classic->mac",
+        "windows->android",
+    ],
+)
+async def test_concurrent_login_device_pairs(
+    async_client, _otp_login_env, first_ua, second_ua, second_type, idle
+):
+    """Two browsers = two devices, even when their User-Agents are identical."""
+    state = _otp_login_env
+    first = await _login(async_client, "device-first", first_ua)
+    assert first.status_code == 200
+    first_sid = _sid(first.json()["token"])
+    if idle:
+        state["sessions"].age(first_sid, idle)
+
+    second = await _login(async_client, "device-second", second_ua)
+    assert second.status_code == 409
+    assert second.json()["detail"] == CONCURRENT_SESSION_DETAIL
+
+    blocked = [e for e in state["sessions"].events if e["event_type"] == CONCURRENT_LOGIN_BLOCKED]
+    assert len(blocked) == 1
+    assert blocked[0]["device_id"] == "device-second"
+    assert blocked[0]["session_id"] == first_sid
+    assert blocked[0]["user_agent"].device_type == second_type
+    assert state["sessions"].rows[first_sid].session_status == SESSION_ACTIVE
+    assert state["candidate"].active_device_id == "device-first"
+
+
+@pytest.mark.asyncio
+async def test_same_browser_reentry_allowed_after_idle(async_client, _otp_login_env):
+    state = _otp_login_env
+    first = await _login(async_client, "device-mac", MAC_SAFARI)
+    old_sid = _sid(first.json()["token"])
+    state["sessions"].age(old_sid, SHORT_IDLE)
+
+    again = await _login(async_client, "device-mac", MAC_SAFARI)
+    assert again.status_code == 200
+    assert state["sessions"].rows[old_sid].session_status == SESSION_SUPERSEDED
+    ok = await async_client.get(DASHBOARD_URL, headers=_auth(again.json()["token"], "device-mac"))
+    assert ok.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_otp_send_returns_409_when_other_device_idle(
+    async_client, _otp_login_env, monkeypatch
+):
+    """OTP send refuses too once the legacy 3-minute soft lock has lapsed."""
+    state = _otp_login_env
+    first = await _login(async_client, "device-mac", MAC_SAFARI)
+    state["sessions"].age(_sid(first.json()["token"]), SHORT_IDLE)
+    state["candidate"].session_last_seen_at = datetime.now(timezone.utc) - SHORT_IDLE
+
+    email_calls: list[str] = []
+
+    async def fake_validate(_db, _access_code, _email):
+        return None
+
+    async def fake_find(_db, _access_code, _email):
+        return state["candidate"]
+
+    async def fake_send_email(to_email: str, otp: str) -> None:
+        email_calls.append(to_email)
+
+    monkeypatch.setattr("app.services.candidate_otp._validate_login_target", fake_validate)
+    monkeypatch.setattr("app.services.candidate_otp._find_existing_login_candidate", fake_find)
+    monkeypatch.setattr("app.services.candidate_otp.send_candidate_otp_email", fake_send_email)
+
+    res = await async_client.post(
+        SEND_URL,
+        json=SEND_PAYLOAD,
+        headers={"X-Device-Id": "device-ipad", "User-Agent": IPAD_DESKTOP_SAFARI},
+    )
+    assert res.status_code == 409
+    assert res.json()["detail"] == CONCURRENT_SESSION_DETAIL
+    assert email_calls == []
+
+
+@pytest.mark.asyncio
 async def test_stale_session_without_live_assessment_is_superseded(async_client, _otp_login_env):
     state = _otp_login_env
     first = await _login(async_client, "device-a")
     old_sid = _sid(first.json()["token"])
-    state["sessions"].age(old_sid, ACTIVE_SESSION_WINDOW + timedelta(seconds=5))
+    state["sessions"].age(old_sid, timedelta(minutes=SESSION_INACTIVITY_MINUTES + 1))
 
     second = await _login(async_client, "device-b")
     assert second.status_code == 200
