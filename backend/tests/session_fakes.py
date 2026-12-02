@@ -56,9 +56,12 @@ def install_fake_sessions(monkeypatch) -> FakeSessionStore:
     async def has_live_assessment(_db, _candidate_id):
         return store.live_assessment
 
-    async def seen_recently(_db, session_id):
+    async def session_still_live(_db, session_id):
         row = store.rows[session_id]
-        return _now() - row.last_seen_at <= cs.ACTIVE_SESSION_WINDOW
+        now = _now()
+        return row.expires_at > now and now - row.last_seen_at <= timedelta(
+            minutes=cs.SESSION_INACTIVITY_MINUTES
+        )
 
     async def close_session(_db, session_id, *, status, reason):
         row = store.rows.get(session_id)
@@ -111,7 +114,7 @@ def install_fake_sessions(monkeypatch) -> FakeSessionStore:
     mod = "app.services.candidate_sessions"
     monkeypatch.setattr(f"{mod}.get_active_session", get_active_session)
     monkeypatch.setattr(f"{mod}.has_live_assessment", has_live_assessment)
-    monkeypatch.setattr(f"{mod}._seen_recently", seen_recently)
+    monkeypatch.setattr(f"{mod}._session_still_live", session_still_live)
     monkeypatch.setattr(f"{mod}.close_session", close_session)
     monkeypatch.setattr(f"{mod}._insert_session", insert_session)
     monkeypatch.setattr(f"{mod}.record_session_event", record_session_event)

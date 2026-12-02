@@ -11,11 +11,14 @@ Lifecycle::
            ──new login (allowed)─▶ SUPERSEDED  / NEW_LOGIN
            ──HR/admin reset──────▶ REVOKED     / ADMIN_RESET
 
-Single-device rule (strict while an assessment is live): a login from a
-*different* device is refused (409) while the current ACTIVE session either
-has an IN_PROGRESS, unexpired module or was seen within
-``ACTIVE_SESSION_WINDOW``. The refusal is audited as
-``CONCURRENT_LOGIN_BLOCKED`` with the requesting device's telemetry.
+Single-device rule (strict while ACTIVE): a login from a *different* device
+(``X-Device-Id``) is refused (409) while the current ACTIVE session either
+has an IN_PROGRESS, unexpired module, or is itself still live — token not
+expired and a request within ``SESSION_INACTIVITY_MINUTES``. The lock is
+released only by logout, token expiry, inactivity, or an HR/admin reset;
+a short idle (e.g. a backgrounded Safari tab) never frees it. The refusal is
+audited as ``CONCURRENT_LOGIN_BLOCKED`` with the requesting device's
+telemetry. Device identity never uses the User-Agent (telemetry only).
 """
 from __future__ import annotations
 
@@ -36,7 +39,6 @@ from app.models.candidate_session import (
     SESSION_SUPERSEDED,
     CandidateSession,
 )
-from app.services.candidate_session_lock import ACTIVE_SESSION_WINDOW
 from app.services.session_log import (
     CONCURRENT_LOGIN_BLOCKED,
     device_headers,
@@ -100,12 +102,18 @@ async def has_live_assessment(db: AsyncSession, candidate_id: UUID) -> bool:
     return bool((await db.execute(stmt)).scalar())
 
 
-async def _seen_recently(db: AsyncSession, session_id: UUID) -> bool:
-    window = int(ACTIVE_SESSION_WINDOW.total_seconds())
+async def _session_still_live(db: AsyncSession, session_id: UUID) -> bool:
+    """True while the session is unexpired and not yet inactive.
+
+    Mirrors the sweep predicates inline (TTL + ``SESSION_INACTIVITY_MINUTES``)
+    so the answer is correct even before ``sweep_stale_sessions`` has run.
+    """
     stmt = select(
         exists().where(
             CandidateSession.id == session_id,
-            CandidateSession.last_seen_at > func.now() - text(f"interval '{window} seconds'"),
+            CandidateSession.expires_at > func.now(),
+            CandidateSession.last_seen_at
+            > func.now() - text(f"interval '{SESSION_INACTIVITY_MINUTES} minutes'"),
         )
     )
     return bool((await db.execute(stmt)).scalar())
@@ -116,14 +124,16 @@ async def _blocks_new_device(
 ) -> bool:
     """R1: a different device is refused while the active session is live.
 
-    Live = an IN_PROGRESS unexpired module, or a request within
-    ``ACTIVE_SESSION_WINDOW``. Same device or an unbound (legacy) session
-    never blocks.
+    Live = an IN_PROGRESS unexpired module, or the session itself is
+    unexpired and was seen within ``SESSION_INACTIVITY_MINUTES``. Same device
+    or an unbound (legacy) session never blocks.
     """
     bound = normalize_device_id(active.device_id)
     if not bound or bound == normalize_device_id(device_id):
         return False
-    return await has_live_assessment(db, candidate_id) or await _seen_recently(db, active.id)
+    return await has_live_assessment(db, candidate_id) or await _session_still_live(
+        db, active.id
+    )
 
 
 async def login_would_be_blocked(

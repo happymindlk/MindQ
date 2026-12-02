@@ -82,6 +82,12 @@ def _device_type(raw: str, os_name: str | None, device_family: str | None, devic
         return "bot"
     if any(h in family for h in _TABLET_HINTS) or "tablet" in brand or any(h in lowered for h in _TABLET_HINTS):
         return "tablet"
+    # iPadOS "desktop mode" sends a Mac UA. Third-party iPad browsers (CriOS,
+    # FxiOS, EdgiOS) still append a ``Mobile/`` build token, which no real Mac
+    # sends. Plain iPad Safari desktop mode is byte-identical to Mac Safari and
+    # stays "desktop" — telemetry only; device identity is ``X-Device-Id``.
+    if "macintosh" in lowered and "mobile/" in lowered:
+        return "tablet"
     os_lower = (os_name or "").lower()
     if os_lower == "android":
         # Android phones advertise "Mobile"; Android tablets omit it.

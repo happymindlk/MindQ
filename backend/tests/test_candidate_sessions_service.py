@@ -59,27 +59,44 @@ async def test_sweep_tolerates_unknown_rowcount():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "bound,incoming,live,recent,blocked",
+    "bound,incoming,live,still_live,blocked",
     [
         (None, "dev-b", True, True, False),  # legacy unbound session never blocks
         ("dev-a", "dev-a", True, True, False),  # same device
-        ("dev-a", "dev-b", False, False, False),  # stale, no assessment
+        ("dev-a", "dev-b", False, False, False),  # expired / inactive, no assessment
         ("dev-a", "dev-b", True, False, True),  # assessment in progress
-        ("dev-a", "dev-b", False, True, True),  # recent heartbeat
+        ("dev-a", "dev-b", False, True, True),  # session still ACTIVE (even if idle)
         ("dev-a", None, False, True, True),  # missing device header counts as different
     ],
 )
-async def test_blocks_new_device_matrix(monkeypatch, bound, incoming, live, recent, blocked):
+async def test_blocks_new_device_matrix(monkeypatch, bound, incoming, live, still_live, blocked):
     async def fake_live(_db, _cid):
         return live
 
-    async def fake_recent(_db, _sid):
-        return recent
+    async def fake_still_live(_db, _sid):
+        return still_live
 
     monkeypatch.setattr(cs, "has_live_assessment", fake_live)
-    monkeypatch.setattr(cs, "_seen_recently", fake_recent)
+    monkeypatch.setattr(cs, "_session_still_live", fake_still_live)
     active = SimpleNamespace(id=uuid4(), device_id=bound)
     assert await cs._blocks_new_device(None, active, uuid4(), incoming) is blocked
+
+
+@pytest.mark.asyncio
+async def test_session_still_live_checks_ttl_and_inactivity_not_three_minutes():
+    """Regression (Mac + iPad): liveness must not be the old 3-minute window."""
+    captured: list[str] = []
+
+    class _DB:
+        async def execute(self, stmt):
+            captured.append(str(stmt.compile(compile_kwargs={"literal_binds": True})))
+            return SimpleNamespace(scalar=lambda: True)
+
+    assert await cs._session_still_live(_DB(), uuid4()) is True
+    sql = captured[0]
+    assert "expires_at > now()" in sql
+    assert "interval '90 minutes'" in sql
+    assert "seconds" not in sql
 
 
 def test_normalize_device_id_caps_and_trims():

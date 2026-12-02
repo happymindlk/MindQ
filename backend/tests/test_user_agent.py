@@ -71,6 +71,41 @@ def test_parses_common_browsers(raw, expected):
     assert info.source == "header"
 
 
+IPAD_DESKTOP_SAFARI = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/17.5 Safari/605.1.15"
+)
+IPAD_DESKTOP_CHROME = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1"
+)
+IPAD_CLASSIC = (
+    "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+)
+
+
+def test_ipad_desktop_mode_safari_is_indistinguishable_from_mac():
+    """iPadOS Safari desktop mode sends a Mac UA byte-for-byte.
+
+    Telemetry records it as a Mac desktop; that is acceptable because device
+    identity (and the single-device lock) uses ``X-Device-Id``, never the UA.
+    """
+    info = parse_user_agent(IPAD_DESKTOP_SAFARI)
+    assert (info.device_type, info.os_name, info.browser_name) == ("desktop", "Mac OS X", "Safari")
+
+
+def test_ipad_desktop_mode_third_party_browser_is_tablet():
+    info = parse_user_agent(IPAD_DESKTOP_CHROME)
+    assert info.device_type == "tablet"
+    assert info.os_name == "iOS"
+
+
+def test_classic_ipad_is_tablet():
+    info = parse_user_agent(IPAD_CLASSIC)
+    assert (info.device_type, info.os_name) == ("tablet", "iOS")
+
+
 def test_mozilla_prefix_alone_is_not_a_browser():
     info = parse_user_agent("Mozilla/5.0")
     assert info.browser_name != "Mozilla"
