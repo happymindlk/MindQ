@@ -146,7 +146,7 @@ class MindQReportResponse(MindQReport):
     synthesis_status: SynthesisStatus = "pending"
     custom_questions: list[ReportCustomQuestion] = Field(default_factory=list)
     # Modules in the package; with ``total_assessments_completed`` renders
-    # "Incomplete - X of Y assessments completed" after the deadline.
+    # "X / Y" in the report header after the deadline.
     total_assessments: int = 0
     # Deadline passed with some modules never finalized; scores are released
     # per finalized module and the rest are marked Not started.

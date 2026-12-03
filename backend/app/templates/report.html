@@ -386,12 +386,6 @@
             page-break-inside: avoid;
             break-inside: avoid;
         }
-        .mq-incomplete-label {
-            margin-top: 2px !important;
-            font-size: 11px;
-            font-weight: 600;
-            color: #9a3412;
-        }
         .mq-not-started-badge {
             display: inline-block;
             margin-top: 4px;
@@ -573,7 +567,6 @@
                         <p class="mq-meta-label">Assessments completed</p>
                         {% if view.incomplete and view.total_assessments %}
                         <p class="mq-meta-value">{{ view.total_completed }} / {{ view.total_assessments }}</p>
-                        <p class="mq-incomplete-label">{{ view.completion_label }}</p>
                         {% else %}
                         <p class="mq-meta-value">{{ view.total_completed }}</p>
                         {% endif %}

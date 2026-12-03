@@ -492,7 +492,11 @@ describe('MindQReport', () => {
         }}
       />,
     );
-    expect(screen.getByText('Incomplete - 2 / 3 assessments completed')).toBeInTheDocument();
+    const meta = container.querySelector('.mq-meta-grid');
+    const completed = within(meta).getByText('Assessments completed').nextSibling;
+    expect(completed).toHaveTextContent(/^2 \/ 3$/);
+    // The header shows only X / Y, not a duplicate "Incomplete - ..." subtitle.
+    expect(screen.queryByText(/Incomplete - .* assessments completed/)).toBeNull();
     const notStarted = screen.getByText('Abstract Reasoning').closest('li');
     expect(within(notStarted).getByText('Not started')).toBeInTheDocument();
     expect(notStarted.querySelector('.mq-bar-fill')).toBeNull();

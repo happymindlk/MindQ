@@ -289,10 +289,7 @@ function toViewModel(data) {
     targetRole: data.target_role ? String(data.target_role) : '—',
     totalCompleted,
     totalAssessments,
-    completionLabel:
-      incomplete && totalAssessments > 0
-        ? `Incomplete - ${totalCompleted} / ${totalAssessments} assessments completed`
-        : null,
+    showCompletionRatio: incomplete && totalAssessments > 0,
     scoreCards: [],
     summary,
     synthesisStatus: typeof data.synthesis_status === 'string' ? data.synthesis_status : 'pending',
@@ -416,10 +413,9 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
                 </div>
                 <div>
                   <dt>Assessments completed</dt>
-                  {vm.completionLabel ? (
+                  {vm.showCompletionRatio ? (
                     <dd>
                       {vm.totalCompleted} / {vm.totalAssessments}
-                      <span className="mq-incomplete-label">{vm.completionLabel}</span>
                     </dd>
                   ) : (
                     <dd>{vm.totalCompleted}</dd>
