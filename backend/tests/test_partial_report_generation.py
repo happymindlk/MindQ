@@ -285,6 +285,7 @@ def test_report_data_six_of_seven_after_deadline_is_fully_populated(
     body = _client(app, results).get(f"/api/v1/candidates/{candidate_id}/report-data").json()
 
     assert body["incomplete"] is True
+    assert body["scores_withheld"] is False
     assert body["synthesis_status"] == "ok"
     assert (body["total_assessments_completed"], body["total_assessments"]) == (6, 7)
     assert body["executive_summary"] and body["strengths"] and body["key_takeaways"]
@@ -335,8 +336,13 @@ def test_report_data_six_of_seven_before_deadline_stays_masked(
     body = _client(app, results).get(f"/api/v1/candidates/{candidate_id}/report-data").json()
 
     assert body["incomplete"] is False
+    assert body["scores_withheld"] is True
+    # The header counts finalized modules (time-up included), not rendered cards.
+    assert (body["total_assessments_completed"], body["total_assessments"]) == (6, 7)
     assert body["synthesis_status"] == "pending"
+    assert len(body["competency_breakdown"]) == 7
     assert not any(r["scores_released"] for r in body["competency_breakdown"])
+    assert all(r["score"] is None for r in body["competency_breakdown"])
     assert body["category_summaries"] == []
     assert synthesis_stub["calls"] == [] and synthesis_stub["refreshed"] == []
 

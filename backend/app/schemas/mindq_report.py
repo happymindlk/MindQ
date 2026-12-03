@@ -151,6 +151,9 @@ class MindQReportResponse(MindQReport):
     # Deadline passed with some modules never finalized; scores are released
     # per finalized module and the rest are marked Not started.
     incomplete: bool = False
+    # Before the deadline with modules still unfinished, every score is masked.
+    # Renderers show status-only rows and "X / Y" instead of an empty report.
+    scores_withheld: bool = False
 
 
 def role_alignment_for_report(items: list[Any] | None) -> list[RoleAlignmentReportItem]:

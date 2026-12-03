@@ -503,4 +503,110 @@ describe('MindQReport', () => {
     // Finished and time-up modules keep the existing score bars.
     expect(container.querySelectorAll('.mq-score-list .mq-bar-fill').length).toBeGreaterThanOrEqual(2);
   });
+
+  describe('6 / 7 candidate with a Time up and a Not started module', () => {
+    /** @param {{ released: boolean }} opts */
+    const sixOfSeven = ({ released }) => [
+      ...[1, 2, 3, 4, 5].map((i) => ({
+        category: 'Technical',
+        assessment_name: `Module ${i}`,
+        score: released ? 70 : null,
+        status: 'COMPLETED',
+        scores_released: released,
+      })),
+      {
+        category: 'Behavioral',
+        assessment_name: 'Personal Initiative Scale',
+        score: released ? 40 : null,
+        status: 'TIMED_OUT',
+        timed_out: true,
+        scores_released: released,
+      },
+      {
+        category: 'Behavioral',
+        assessment_name: 'Values',
+        score: null,
+        status: released ? 'NOT_STARTED' : 'PENDING',
+        scores_released: false,
+      },
+    ];
+
+    /** @param {HTMLElement} container */
+    const completedCell = (container) =>
+      within(container.querySelector('.mq-meta-grid')).getByText('Assessments completed')
+        .nextSibling;
+
+    it('shows 6 / 7 and status-only rows while scores are withheld (before the deadline)', () => {
+      const { container } = render(
+        <MindQReport
+          data={{
+            ...BASE,
+            synthesis_status: 'pending',
+            executive_summary: '',
+            strengths: [],
+            areas_to_explore: [],
+            total_assessments_completed: 6,
+            total_assessments: 7,
+            incomplete: false,
+            scores_withheld: true,
+            competency_breakdown: sixOfSeven({ released: false }),
+          }}
+        />,
+      );
+      // Never "1" (the lone time-up card the old renderer kept).
+      expect(completedCell(container)).toHaveTextContent(/^6 \/ 7$/);
+      expect(container.querySelectorAll('.mq-score-item')).toHaveLength(7);
+      expect(container.querySelector('.mq-score-list .mq-bar-fill')).toBeNull();
+      const pis = screen.getByText('Personal Initiative Scale').closest('li');
+      expect(within(pis).getByText('Time up')).toBeInTheDocument();
+      expect(screen.queryByText('Timed Out / Incomplete')).toBeNull();
+      const values = screen.getByText('Values').closest('li');
+      expect(within(values).getByText('Not started')).toBeInTheDocument();
+      expect(screen.getByText(/Results are withheld/)).toBeInTheDocument();
+      expect(screen.queryByText(/Scoring may still be in progress/)).toBeNull();
+    });
+
+    it('derives the withheld state from masked rows when the flag is absent', () => {
+      const { container } = render(
+        <MindQReport
+          data={{
+            ...BASE,
+            total_assessments_completed: 6,
+            total_assessments: 7,
+            competency_breakdown: sixOfSeven({ released: false }),
+          }}
+        />,
+      );
+      expect(completedCell(container)).toHaveTextContent(/^6 \/ 7$/);
+    });
+
+    it('shows 6 / 7 with scored rows after the deadline (Incomplete)', () => {
+      const { container } = render(
+        <MindQReport
+          data={{
+            ...BASE,
+            total_assessments_completed: 6,
+            total_assessments: 7,
+            incomplete: true,
+            competency_breakdown: sixOfSeven({ released: true }),
+          }}
+        />,
+      );
+      expect(completedCell(container)).toHaveTextContent(/^6 \/ 7$/);
+      const pis = screen.getByText('Personal Initiative Scale').closest('li');
+      expect(within(pis).getAllByText('Timed Out / Incomplete').length).toBeGreaterThan(0);
+      expect(pis.querySelector('.mq-bar-fill')).not.toBeNull();
+      const values = screen.getByText('Values').closest('li');
+      expect(within(values).getByText('Not started')).toBeInTheDocument();
+      expect(values.querySelector('.mq-bar-fill')).toBeNull();
+      expect(screen.getByText('Strong analytical candidate.')).toBeInTheDocument();
+    });
+
+    it('keeps a fully completed candidate as a plain count', () => {
+      const { container } = render(
+        <MindQReport data={{ ...BASE, total_assessments: 3, scores_withheld: false }} />,
+      );
+      expect(completedCell(container)).toHaveTextContent(/^3$/);
+    });
+  });
 });

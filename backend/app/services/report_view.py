@@ -126,6 +126,18 @@ def _format_row_value(row: dict[str, Any]) -> str:
     return str(band or "")
 
 
+def _withheld_status_label(item: dict[str, Any], timed_out: bool) -> str:
+    """Module status chip for a score-masked breakdown row."""
+    if timed_out:
+        return "Time up"
+    status = str(item.get("status") or "").upper()
+    if status == "COMPLETED":
+        return "Completed"
+    if status == "IN_PROGRESS":
+        return "In progress"
+    return "Not started"
+
+
 def _to_breakdown_rows(raw: Any) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         return []
@@ -196,6 +208,29 @@ def _to_breakdown_rows(raw: Any) -> list[dict[str, Any]]:
                     "subscales": [],
                     "timed_out": False,
                     "not_started": True,
+                    "status_note": None,
+                }
+            )
+            continue
+        if item.get("scores_released") is False:
+            # Scores withheld (deadline not passed, or still running): list the
+            # module with its status only. Never draw a fake 0% / "Incomplete"
+            # bar for a masked time-up module, and never drop the row.
+            rows.append(
+                {
+                    "category": str(item.get("category") or "Technical"),
+                    "assessment_name": assessment_name,
+                    "score": None,
+                    "display_score": None,
+                    "band": None,
+                    "bar_width": 0.0,
+                    "value_label": None,
+                    "summary": "",
+                    "subscales": [],
+                    "timed_out": False,
+                    "not_started": False,
+                    "withheld": True,
+                    "status_label": _withheld_status_label(item, timed_out),
                     "status_note": None,
                 }
             )
@@ -310,7 +345,9 @@ def build_report_view(report: dict[str, Any]) -> dict[str, Any]:
     breakdown = _to_breakdown_rows(report.get("competency_breakdown"))
     summary = str(report.get("executive_summary") or "").strip() or None
     reported_completed = as_number(report.get("total_assessments_completed"))
-    finished_rows = [row for row in breakdown if not row.get("not_started")]
+    finished_rows = [
+        row for row in breakdown if not row.get("not_started") and not row.get("withheld")
+    ]
     total_completed = (
         len(finished_rows)
         if finished_rows
@@ -318,8 +355,13 @@ def build_report_view(report: dict[str, Any]) -> dict[str, Any]:
     )
     total_assessments = max(0, int(as_number(report.get("total_assessments")) or 0))
     incomplete = report.get("incomplete") is True
-    if incomplete and reported_completed is not None:
-        # The API already counts finalized (released) modules only.
+    scores_withheld = report.get("scores_withheld") is True or (
+        not incomplete and any(row.get("withheld") for row in breakdown)
+    )
+    partial = incomplete or scores_withheld
+    if partial and reported_completed is not None:
+        # The API counts finalized modules (time-up included); a masked or
+        # Not started row is never a rendered score card to count instead.
         total_completed = max(0, int(reported_completed))
     customs: list[dict[str, Any]] = []
     for index, raw in enumerate(report.get("custom_questions") or []):
@@ -354,6 +396,8 @@ def build_report_view(report: dict[str, Any]) -> dict[str, Any]:
         "total_completed": total_completed,
         "total_assessments": total_assessments,
         "incomplete": incomplete,
+        "scores_withheld": scores_withheld,
+        "show_completion_ratio": partial and total_assessments > 0,
         "summary": summary,
         "synthesis_status": str(report.get("synthesis_status") or "pending"),
         "strengths": _as_list(report.get("strengths")),
