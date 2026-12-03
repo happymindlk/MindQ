@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { persistLoginDraft } from '../../lib/device';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
+import { isAbortError } from '../../lib/request-deadline';
 import {
   normalizeEmail,
   persistCandidateSession,
@@ -18,6 +19,12 @@ export const OTP_MAX_LENGTH = 6;
 export const RESEND_COOLDOWN_SECONDS = 60;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function retryAfterSeconds(err: unknown): number {
+  if (typeof err !== 'object' || err === null) return 0;
+  const { status, retryAfterSeconds: seconds } = err as { status?: unknown; retryAfterSeconds?: unknown };
+  return status === 429 && typeof seconds === 'number' && seconds > 0 ? Math.ceil(seconds) : 0;
+}
 
 function message(err: unknown, fallback: string): string {
   // Clean 4xx details (including the HTTP 409 single-device lock) pass through verbatim.
@@ -65,11 +72,29 @@ export function useCandidateOtpLogin(
   }, [initialAccessCode]);
 
   const mountedRef = useRef(true);
+  // At most one OTP request in flight; aborted on unmount or when superseded.
+  const requestRef = useRef<AbortController | null>(null);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      requestRef.current?.abort();
+      requestRef.current = null;
     };
+  }, []);
+
+  const beginRequest = useCallback((): AbortController | null => {
+    if (requestRef.current) return null; // `loading` in a stale closure cannot stop double submits
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setLoading(true);
+    setError(null);
+    return controller;
+  }, []);
+
+  const endRequest = useCallback((controller: AbortController) => {
+    if (requestRef.current === controller) requestRef.current = null;
+    if (mountedRef.current) setLoading(false);
   }, []);
 
   // One interval per cooldown window: started when the cooldown becomes active,
@@ -100,51 +125,62 @@ export function useCandidateOtpLogin(
   }, []);
 
   const sendCode = useCallback(async () => {
-    if (!isIdentityComplete(identity) || !termsAccepted || loading) return;
-    setLoading(true);
-    setError(null);
+    if (!isIdentityComplete(identity) || !termsAccepted) return;
+    const controller = beginRequest();
+    if (!controller) return;
     try {
-      const token = await sendCandidateOtp(identity);
+      const token = await sendCandidateOtp(identity, { signal: controller.signal });
+      if (!mountedRef.current) return;
       setTempToken(token);
       setCodeState('');
       setStep('code');
       setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
+      if (!mountedRef.current || isAbortError(err)) return;
       setError(message(err, 'Could not send the verification code'));
+      const wait = retryAfterSeconds(err);
+      if (wait > 0) setCooldown(wait);
     } finally {
-      setLoading(false);
+      endRequest(controller);
     }
-  }, [identity, termsAccepted, loading]);
+  }, [identity, termsAccepted, beginRequest, endRequest]);
 
   const resendCode = useCallback(async () => {
-    if (cooldown > 0 || loading) return;
+    if (cooldown > 0 || requestRef.current) return;
     await sendCode();
-  }, [cooldown, loading, sendCode]);
+  }, [cooldown, sendCode]);
 
   const verifyCode = useCallback(async () => {
-    if (code.length < OTP_MIN_LENGTH || !tempToken || !termsAccepted || loading) return;
-    setLoading(true);
-    setError(null);
+    if (code.length < OTP_MIN_LENGTH || !tempToken || !termsAccepted) return;
+    const controller = beginRequest();
+    if (!controller) return;
     let session: CandidateSession | null = null;
     try {
-      session = await verifyCandidateOtp(identity, code, tempToken);
+      session = await verifyCandidateOtp(identity, code, tempToken, { signal: controller.signal });
       persistCandidateSession(session);
     } catch (err) {
-      if (mountedRef.current) setError(message(err, 'Invalid or expired code'));
+      if (mountedRef.current && !isAbortError(err)) {
+        setError(message(err, 'Invalid or expired code'));
+      }
       return;
     } finally {
-      if (mountedRef.current) setLoading(false);
+      endRequest(controller);
     }
     // Login succeeded: stop the resend countdown so no timer keeps running.
     if (mountedRef.current) setCooldown(0);
     try {
       onAuthenticated(session);
     } catch (err) {
-      setError(message(err, 'Signed in, but the workspace could not be opened.'));
+      if (mountedRef.current) {
+        setError(message(err, 'Signed in, but the workspace could not be opened.'));
+      }
     }
-  }, [code, identity, tempToken, termsAccepted, loading, onAuthenticated]);
+  }, [code, identity, tempToken, termsAccepted, beginRequest, endRequest, onAuthenticated]);
 
   const editDetails = useCallback(() => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setLoading(false);
     setStep('details');
     setCodeState('');
     setTempToken('');

@@ -3,6 +3,7 @@
 import { API_ORIGIN } from '../lib/api-origin';
 import { requestJson } from '../lib/api-request';
 import { getDeviceHeaders } from '../lib/device';
+import { runWithDeadline } from '../lib/request-deadline';
 
 const API_BASE = `${API_ORIGIN}/api/v1`;
 
@@ -45,6 +46,22 @@ const handleResponse = async (response) => {
     throw error;
   }
   return response.json();
+};
+
+/**
+ * `handleResponse` plus `retryAfterSeconds` (from `Retry-After`) on errors, so
+ * OTP forms can align their resend countdown with the server cooldown.
+ *
+ * @param {Response} res
+ */
+const handleOtpResponse = async (res) => {
+  try {
+    return await handleResponse(res);
+  } catch (err) {
+    const retryAfter = Number.parseInt(res.headers?.get?.('Retry-After') || '', 10);
+    err.retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 0;
+    throw err;
+  }
 };
 
 /** Hard cap per exam-path request; a stalled socket must not hang the runner. */
@@ -149,27 +166,39 @@ export const api = {
   candidate: {
     /**
      * @param {{ access_code: string, email: string, first_name: string, full_name: string, terms_accepted: true }} target
+     * @param {{ signal?: AbortSignal }} [options] Caller cancellation (unmount).
      * @returns {Promise<{ status: string, temp_token: string }>}
      */
-    sendCandidateOtp: async (target) => {
-      const res = await fetch(`${API_BASE}/candidates/auth/otp/send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getDeviceHeaders() },
-        body: JSON.stringify(target),
-      });
-      return handleResponse(res);
-    },
+    sendCandidateOtp: async (target, { signal } = {}) =>
+      runWithDeadline(
+        async (deadlineSignal) => {
+          const res = await fetch(`${API_BASE}/candidates/auth/otp/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...getDeviceHeaders() },
+            body: JSON.stringify(target),
+            signal: deadlineSignal,
+          });
+          return handleOtpResponse(res);
+        },
+        { signal },
+      ),
     /**
      * @param {{ access_code: string, first_name: string, full_name: string, email: string, temp_token: string, otp_code: string, terms_accepted: true }} credentials
+     * @param {{ signal?: AbortSignal }} [options] Caller cancellation (unmount).
      */
-    verifyCandidateOtp: async (credentials) => {
-      const res = await fetch(`${API_BASE}/candidates/auth/otp/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getDeviceHeaders() },
-        body: JSON.stringify(credentials),
-      });
-      return handleResponse(res);
-    },
+    verifyCandidateOtp: async (credentials, { signal } = {}) =>
+      runWithDeadline(
+        async (deadlineSignal) => {
+          const res = await fetch(`${API_BASE}/candidates/auth/otp/verify`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...getDeviceHeaders() },
+            body: JSON.stringify(credentials),
+            signal: deadlineSignal,
+          });
+          return handleOtpResponse(res);
+        },
+        { signal },
+      ),
     getDashboard: async () => {
       return requestJson(`${API_BASE}/candidate/dashboard`, { headers: getAuthHeaders() }, 'Failed to load dashboard');
     },

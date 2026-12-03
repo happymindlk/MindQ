@@ -11,7 +11,9 @@ backend ``client_hr`` JWT (``issue_client_token``).
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from uuid import UUID, uuid4
 
 import jwt
@@ -36,7 +38,14 @@ from app.services.admin_otp import (
     hash_otp,
     locked_message,
 )
-from app.services.email import clean_recipient_email, send_hr_otp_email
+from app.services.email import clean_recipient_email, send_hr_otp_email, ses_configured
+from app.services.otp_delivery import (
+    Schedule,
+    deliver_otp_in_background,
+    elapsed_ms,
+    log_send_timing,
+    run_with_session,
+)
 from app.services.hr_membership import hr_display_name, upsert_hr_membership
 from app.services.supabase_admin import (
     SupabaseAdminError,
@@ -429,12 +438,25 @@ async def _supersede_open(
         row.otp_hash = ""
 
 
-async def request_hr_otp(db: AsyncSession, email: str) -> HrOtpChallengeResponse:
+async def _finalize_delivered(
+    db: AsyncSession, user_id: UUID, now: datetime, challenge_id: UUID
+) -> None:
+    """Resend invalidates every earlier unused code, once the new one is sent."""
+    await _supersede_open(db, user_id, now, keep_id=challenge_id)
+    await db.commit()
+
+
+async def request_hr_otp(
+    db: AsyncSession, email: str, *, schedule: Schedule | None = None
+) -> HrOtpChallengeResponse:
     """Validate the HR user, store a code challenge, and email the code via SES.
 
     Args:
         db: Async database session.
         email: Corporate email (cleaned and normalized here).
+        schedule: ``BackgroundTasks.add_task``. When given, the email is sent
+            after the response (see ``otp_delivery``); when None it is sent
+            inline and a failure raises 503.
 
     Returns:
         ``otp_required`` plus a signed temp token.
@@ -443,11 +465,18 @@ async def request_hr_otp(db: AsyncSession, email: str) -> HrOtpChallengeResponse
         HrOtpError: 400 unusable email, 403 unregistered/ops, 429 lock or
             send cap, 503 mail or identity resolver down.
     """
+    started = time.perf_counter()
     normalized_email = clean_recipient_email(email).lower()
     if not normalized_email or "@" not in normalized_email:
         raise HrOtpError(400, _INVALID_TARGET)
     membership, _corporate = await _resolve_membership(db, normalized_email)
+    validate_ms = elapsed_ms(started)
 
+    if schedule is not None and not ses_configured():
+        # Background delivery cannot report failure, so refuse up front.
+        raise HrOtpError(503, _MAIL_FAILED)
+
+    db_started = time.perf_counter()
     now = datetime.now(timezone.utc)
     # Serialize the send-cap check + insert per user, as in admin/candidate OTP.
     await db.execute(
@@ -488,21 +517,50 @@ async def request_hr_otp(db: AsyncSession, email: str) -> HrOtpChallengeResponse
         await db.rollback()
         raise
 
-    try:
-        await send_hr_otp_email(normalized_email, otp)
-    except Exception as exc:
-        logger.error(
-            "hr_otp_delivery_failed",
-            extra={"event": "hr_otp_delivery_failed", "error_type": type(exc).__name__},
-        )
-        # Unsent code: remove it so it neither works nor counts toward the
-        # 3-send burst / cooldown.
-        await discard_challenge(db, HrLoginChallenge, challenge_id)
-        raise HrOtpError(503, _MAIL_FAILED) from exc
+    db_ms = elapsed_ms(db_started)
 
-    # Resend invalidates every earlier unused code, once the new one is sent.
-    await _supersede_open(db, membership.user_id, now, keep_id=challenge_id)
-    await db.commit()
+    if schedule is not None:
+        schedule(
+            deliver_otp_in_background,
+            portal="hr",
+            send=partial(send_hr_otp_email, normalized_email, otp),
+            on_success=partial(
+                run_with_session, _finalize_delivered, membership.user_id, now, challenge_id
+            ),
+            on_failure=partial(
+                run_with_session, discard_challenge, HrLoginChallenge, challenge_id
+            ),
+        )
+        log_send_timing(
+            "hr",
+            mode="background",
+            validate_ms=validate_ms,
+            db_ms=db_ms,
+            total_ms=elapsed_ms(started),
+        )
+    else:
+        send_started = time.perf_counter()
+        try:
+            await send_hr_otp_email(normalized_email, otp)
+        except Exception as exc:
+            logger.error(
+                "hr_otp_delivery_failed",
+                extra={"event": "hr_otp_delivery_failed", "error_type": type(exc).__name__},
+            )
+            # Unsent code: remove it so it neither works nor counts toward the
+            # 3-send burst / cooldown.
+            await discard_challenge(db, HrLoginChallenge, challenge_id)
+            raise HrOtpError(503, _MAIL_FAILED) from exc
+        send_ms = elapsed_ms(send_started)
+        await _finalize_delivered(db, membership.user_id, now, challenge_id)
+        log_send_timing(
+            "hr",
+            mode="inline",
+            validate_ms=validate_ms,
+            db_ms=db_ms,
+            send_ms=send_ms,
+            total_ms=elapsed_ms(started),
+        )
 
     logger.info(
         "hr_otp_issued",

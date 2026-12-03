@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -40,13 +40,18 @@ def _otp_http(exc: HrOtpError) -> HTTPException:
 async def send_hr_otp(
     body: HrOtpSendRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ):
     """Email a one-time code to a registered HR/client user.
 
+    The challenge is committed before responding; the SES send runs after
+    the response (see ``app.services.otp_delivery``).
+
     Args:
         body: Corporate email.
         request: Incoming request (rate-limited per IP).
+        background_tasks: Deferred OTP email delivery.
         db: Async database session.
 
     Returns:
@@ -54,7 +59,9 @@ async def send_hr_otp(
     """
     enforce_rate_limit(hr_otp_limiter, request, "hr_otp_send")
     try:
-        return await request_hr_otp(db, str(body.email))
+        return await request_hr_otp(
+            db, str(body.email), schedule=background_tasks.add_task
+        )
     except HrOtpError as exc:
         raise _otp_http(exc) from exc
 

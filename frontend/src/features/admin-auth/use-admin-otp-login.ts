@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../lib/api-error';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
+import { isAbortError } from '../../lib/request-deadline';
 import {
   establishAdminSession,
   requestAdminOtp,
@@ -56,12 +57,43 @@ export function useAdminOtpLogin(onAuthenticated: () => Promise<void> | void) {
   const submitted = useRef<string | null>(null);
   const onAuthenticatedRef = useRef(onAuthenticated);
   onAuthenticatedRef.current = onAuthenticated;
+  const mountedRef = useRef(true);
+  // At most one request in flight; aborted on unmount.
+  const requestRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (step !== 'otp') return undefined;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestRef.current?.abort();
+      requestRef.current = null;
+    };
+  }, []);
+
+  // One 1s tick, only while a countdown (code expiry or resend) is still
+  // running; it stops once both reach zero and restarts with a new challenge.
+  const ticking =
+    step === 'otp' &&
+    ((expiresAt !== null && expiresAt > now) || (resendAt !== null && resendAt > now));
+  useEffect(() => {
+    if (!ticking) return undefined;
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [step]);
+  }, [ticking]);
+
+  const beginRequest = useCallback((): AbortController | null => {
+    if (requestRef.current) return null;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setLoading(true);
+    setError(null);
+    return controller;
+  }, []);
+
+  const endRequest = useCallback((controller: AbortController) => {
+    if (requestRef.current === controller) requestRef.current = null;
+    if (mountedRef.current) setLoading(false);
+  }, []);
 
   const secondsRemaining =
     expiresAt === null ? OTP_TTL_SECONDS : Math.max(0, Math.ceil((expiresAt - now) / 1000));
@@ -87,32 +119,33 @@ export function useAdminOtpLogin(onAuthenticated: () => Promise<void> | void) {
   }, []);
 
   const submitCredentials = useCallback(async () => {
-    if (loading || !email.trim() || !password) return;
-    setLoading(true);
-    setError(null);
+    if (!email.trim() || !password) return;
+    const controller = beginRequest();
+    if (!controller) return;
     try {
-      const challenge = await requestAdminOtp(email.trim(), password);
-      applyChallenge(challenge.temp_token);
+      const challenge = await requestAdminOtp(email.trim(), password, { signal: controller.signal });
+      if (mountedRef.current) applyChallenge(challenge.temp_token);
     } catch (err) {
-      setError(message(err, 'Sign-in failed. Try again.'));
+      if (mountedRef.current && !isAbortError(err)) setError(message(err, 'Sign-in failed. Try again.'));
     } finally {
-      setLoading(false);
+      endRequest(controller);
     }
-  }, [applyChallenge, email, loading, password]);
+  }, [applyChallenge, beginRequest, endRequest, email, password]);
 
   const verify = useCallback(
     async (otp: string) => {
-      if (!tempToken || loading || otp.length !== OTP_LENGTH || expired) return;
+      if (!tempToken || otp.length !== OTP_LENGTH || expired) return;
       if (submitted.current === otp) return;
+      const controller = beginRequest();
+      if (!controller) return;
       submitted.current = otp;
-      setLoading(true);
-      setError(null);
       try {
-        const session = await verifyAdminOtp(tempToken, otp);
+        const session = await verifyAdminOtp(tempToken, otp, { signal: controller.signal });
         await establishAdminSession(session);
-        setPassword('');
+        if (mountedRef.current) setPassword('');
       } catch (err) {
         submitted.current = null;
+        if (!mountedRef.current || isAbortError(err)) return;
         if (isExpiredSession(err)) {
           setStep('credentials');
           setTempToken(null);
@@ -127,15 +160,17 @@ export function useAdminOtpLogin(onAuthenticated: () => Promise<void> | void) {
         setError(message(err, 'That code is not valid. Try again.'));
         return;
       } finally {
-        setLoading(false);
+        endRequest(controller);
       }
       try {
         await onAuthenticatedRef.current();
       } catch (err) {
-        setError(message(err, 'Signed in, but the workspace could not be opened.'));
+        if (mountedRef.current) {
+          setError(message(err, 'Signed in, but the workspace could not be opened.'));
+        }
       }
     },
-    [expired, loading, tempToken],
+    [beginRequest, endRequest, expired, tempToken],
   );
 
   useEffect(() => {
@@ -145,17 +180,17 @@ export function useAdminOtpLogin(onAuthenticated: () => Promise<void> | void) {
 
   const resend = useCallback(async () => {
     if (!canResend) return;
-    setLoading(true);
-    setError(null);
+    const controller = beginRequest();
+    if (!controller) return;
     try {
-      const challenge = await requestAdminOtp(email.trim(), password);
-      applyChallenge(challenge.temp_token);
+      const challenge = await requestAdminOtp(email.trim(), password, { signal: controller.signal });
+      if (mountedRef.current) applyChallenge(challenge.temp_token);
     } catch (err) {
-      setError(message(err, 'Could not resend the code. Try again.'));
+      if (mountedRef.current && !isAbortError(err)) setError(message(err, 'Could not resend the code. Try again.'));
     } finally {
-      setLoading(false);
+      endRequest(controller);
     }
-  }, [applyChallenge, canResend, email, password]);
+  }, [applyChallenge, beginRequest, canResend, endRequest, email, password]);
 
   const backToCredentials = useCallback(() => {
     setStep('credentials');

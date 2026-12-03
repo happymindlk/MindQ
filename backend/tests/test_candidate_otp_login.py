@@ -193,10 +193,11 @@ async def test_request_code_returns_temp_token(async_client, monkeypatch):
 
     from app.schemas.candidate import CandidateOtpChallengeResponse
 
-    async def fake_request(_db, access_code, email, *, device_id=None):
+    async def fake_request(_db, access_code, email, *, device_id=None, schedule=None):
         captured["access_code"] = access_code
         captured["email"] = email
         captured["device_id"] = device_id
+        captured["background"] = callable(schedule)
         return CandidateOtpChallengeResponse(status="otp_required", temp_token="t" * 24)
 
     monkeypatch.setattr("app.api.v1.candidate_auth.request_candidate_otp", fake_request)
@@ -211,6 +212,7 @@ async def test_request_code_returns_temp_token(async_client, monkeypatch):
         "access_code": "HM-ABCDEF-1",
         "email": "ada@example.com",
         "device_id": "device-send-1",
+        "background": True,
     }
 
 

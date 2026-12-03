@@ -2,7 +2,7 @@
 from typing import NoReturn
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import issue_candidate_token
@@ -63,9 +63,14 @@ def _otp_http(exc: CandidateOtpError) -> HTTPException:
 async def send_candidate_otp(
     body: CandidateAuthOtpSendRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ):
     """Email a one-time code for the submitted access code + identity.
+
+    Every gate (rate limits, send cap, cooldown, device lock) runs and the
+    challenge is committed before responding; the SES send itself runs after
+    the response so a slow mailer never holds the sign-in form.
 
     Names are validated here for contract parity with verify; the challenge
     itself binds only email + access code (via the signed temp token), and
@@ -74,6 +79,7 @@ async def send_candidate_otp(
     Args:
         body: Candidate email, access code, and display names.
         request: Incoming request (rate-limited per IP).
+        background_tasks: Deferred OTP email delivery.
         db: Async database session.
 
     Returns:
@@ -91,6 +97,7 @@ async def send_candidate_otp(
             body.access_code,
             str(body.email),
             device_id=device_id,
+            schedule=background_tasks.add_task,
         )
     except CandidateOtpError as exc:
         raise _otp_http(exc) from exc

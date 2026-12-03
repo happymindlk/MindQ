@@ -10,6 +10,7 @@ import functools
 import html
 import logging
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 from email.utils import parseaddr
 from typing import Any
@@ -317,27 +318,60 @@ def _boto_timeouts():
 
     # Short, explicit limits: boto3's defaults (60s connect + 60s read with
     # legacy retries) let one slow SES call hold a request for minutes.
+    # Worst case here: 2 attempts x (2s connect + 4s read) plus backoff.
     return Config(
-        connect_timeout=3,
-        read_timeout=5,
+        connect_timeout=2,
+        read_timeout=4,
         retries={"max_attempts": 2, "mode": "standard"},
     )
 
 
 SES_CLIENT_CONFIG = _boto_timeouts()
 
+# boto3 client construction loads service models and resolves endpoints
+# (hundreds of ms, more on a cold worker) and is not thread-safe, while calls
+# on a built client are. Build once per credential set and reuse.
+_SES_CLIENT_LOCK = threading.Lock()
+_SES_CLIENTS: dict[tuple[str, str, str], Any] = {}
+
+
+def reset_ses_client_cache() -> None:
+    """Drop cached SES clients (tests, credential rotation)."""
+    with _SES_CLIENT_LOCK:
+        _SES_CLIENTS.clear()
+
 
 def _ses_client():
-    """Build a boto3 SES client from settings / the default credential chain."""
-    import boto3
-
-    kwargs: dict[str, Any] = {"region_name": (settings.AWS_REGION or "us-east-1").strip()}
+    """Return a cached boto3 SES client for the configured region + credentials."""
+    region = (settings.AWS_REGION or "us-east-1").strip()
     key = (settings.AWS_ACCESS_KEY_ID or "").strip()
     secret = (settings.AWS_SECRET_ACCESS_KEY or "").strip()
-    if key and secret:
-        kwargs["aws_access_key_id"] = key
-        kwargs["aws_secret_access_key"] = secret
-    return boto3.client("ses", config=SES_CLIENT_CONFIG, **kwargs)
+    cache_key = (region, key, secret)
+    with _SES_CLIENT_LOCK:
+        client = _SES_CLIENTS.get(cache_key)
+        if client is None:
+            import boto3
+
+            kwargs: dict[str, Any] = {"region_name": region}
+            if key and secret:
+                kwargs["aws_access_key_id"] = key
+                kwargs["aws_secret_access_key"] = secret
+            client = boto3.client("ses", config=SES_CLIENT_CONFIG, **kwargs)
+            _SES_CLIENTS[cache_key] = client
+        return client
+
+
+def ses_configured() -> bool:
+    """True when region and credentials are set, so SES sends can be attempted.
+
+    OTP routes check this before issuing a challenge, so a missing mailer
+    still fails the request (503) even when delivery runs in the background.
+    """
+    return bool(
+        (getattr(settings, "AWS_REGION", "") or "").strip()
+        and (getattr(settings, "AWS_ACCESS_KEY_ID", "") or "").strip()
+        and (getattr(settings, "AWS_SECRET_ACCESS_KEY", "") or "").strip()
+    )
 
 
 def _source_address(from_addr: str | None) -> str:
@@ -412,12 +446,7 @@ def send_transactional_email(
 
     # EMAIL_FROM falls back to DEFAULT_EMAIL_FROM, so configuration hinges on
     # region + credentials rather than a (possibly blank) sender override.
-    ses_ready = bool(
-        (getattr(settings, "AWS_REGION", "") or "").strip()
-        and (getattr(settings, "AWS_ACCESS_KEY_ID", "") or "").strip()
-        and (getattr(settings, "AWS_SECRET_ACCESS_KEY", "") or "").strip()
-    )
-    if not ses_ready:
+    if not ses_configured():
         msg = (
             f"SES not configured; skipping email to {clean_email} subject={subject!r}. "
             "Set AWS_REGION, AWS_ACCESS_KEY_ID, and AWS_SECRET_ACCESS_KEY."

@@ -1,7 +1,7 @@
 """Admin login: password, then a one-time email code, then the Supabase session."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import HRUserContext, get_current_ops_user
@@ -61,6 +61,7 @@ def _bearer_token(authorization: str | None) -> str:
 async def admin_login(
     body: AdminLoginRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ):
     """Check admin credentials and email a five-minute code.
@@ -73,6 +74,7 @@ async def admin_login(
     Args:
         body: Email and password.
         request: Incoming request, rate-limited per IP.
+        background_tasks: Deferred OTP email delivery (sent after the response).
         db: Async database session.
 
     Returns:
@@ -80,7 +82,12 @@ async def admin_login(
     """
     enforce_rate_limit(admin_otp_limiter, request, "admin_otp_login")
     try:
-        return await start_admin_login(db, str(body.email), body.password.get_secret_value())
+        return await start_admin_login(
+            db,
+            str(body.email),
+            body.password.get_secret_value(),
+            schedule=background_tasks.add_task,
+        )
     except AdminLoginError as exc:
         raise _http(exc) from exc
 
