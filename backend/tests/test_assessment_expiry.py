@@ -66,6 +66,7 @@ async def test_module_timeout_inherits_portal_session_telemetry(monkeypatch):
     assert row.session_id == portal.id
     assert row.device_id == "dev-1"
     assert row.ip_hash == portal.ip_hash
+    assert row.browser == portal.user_agent  # raw UA kept so the row can be re-parsed
     assert (row.device_type, row.os_name, row.os_version) == ("desktop", "Windows", "11")
     assert (row.browser_name, row.browser_version) == ("Chrome", "131.0.0")
     assert row.occurred_at == NOW and row.occurred_at.tzinfo is not None

@@ -548,6 +548,27 @@ async def test_logout_ends_session_and_frees_other_device(async_client, _otp_log
 
 
 @pytest.mark.asyncio
+async def test_logout_row_records_parsed_os_and_browser(async_client, _otp_login_env):
+    state = _otp_login_env
+    token = (await _login(async_client, "device-a", MAC_CHROME)).json()["token"]
+    headers = {
+        **_auth(token, "device-a"),
+        "User-Agent": MAC_CHROME,
+        "X-Browser-Info": MAC_CHROME,
+        "Sec-CH-UA": '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+        "Sec-CH-UA-Platform": '"macOS"',
+        "Sec-CH-UA-Platform-Version": '"14.4.0"',
+    }
+    assert (await async_client.post(LOGOUT_URL, headers=headers)).status_code == 200
+    (row,) = _events(state["session"].added, LOGOUT)
+    assert row.device_type == "desktop"
+    # Frozen UA says 10.15.7; the platform-version hint is authoritative.
+    assert (row.os_name, row.os_version) == ("Mac OS X", "14.4")
+    assert (row.browser_name, row.browser_version) == ("Chrome", "131.0.0")
+    assert row.browser == MAC_CHROME
+
+
+@pytest.mark.asyncio
 async def test_token_rejected_from_other_device(async_client, _otp_login_env):
     first = await _login(async_client, "device-a")
     res = await async_client.get(DASHBOARD_URL, headers=_auth(first.json()["token"], "device-b"))

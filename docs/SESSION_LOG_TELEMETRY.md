@@ -30,8 +30,8 @@ set timezone = 'Asia/Colombo';   -- timestamptz now prints as ...+05:30
 | CONCURRENT_LOGIN_BLOCKED | the blocking ACTIVE session | requesting device | requesting device |
 | LOGOUT | token `sid` | request | request |
 | MODULE_START / MODULE_COMPLETE | verified token `sid` (`request.state`) | request | request |
-| MODULE_TIMEOUT (worker) | portal session covering `started_at` | copied from that session | copied from that session |
-| SESSION_END (sweeper SQL) | the ended session | copied from that session | copied from that session |
+| MODULE_TIMEOUT (worker) | portal session covering `started_at` | copied from that session | copied from that session (raw UA into `browser`) |
+| SESSION_END (sweeper SQL) | the ended session | copied from that session | copied from that session (raw UA into `browser`) |
 
 Parsed UA columns come from `User-Agent`, falling back to `X-Browser-Info`. Gaps are filled from `Sec-CH-UA`, `-Mobile` and `-Platform`, which Chromium sends on every HTTPS request. When `Sec-CH-UA-Platform-Version` is present, it replaces the frozen Chromium OS version: `Windows NT 10.0` is reported for both Windows 10 and 11. Missing or malformed headers produce NULLs and never raise. Some NULLs are expected and are not a defect:
 
@@ -41,7 +41,7 @@ Parsed UA columns come from `User-Agent`, falling back to `X-Browser-Info`. Gaps
 
 ## Legacy rows (written before 20261130120000)
 
-These rows have NULL `session_id` and NULL parsed columns. The raw UA is in `browser`.
+These rows have NULL `session_id` and NULL parsed columns. The raw UA is in `browser`. Older SESSION_END and MODULE_TIMEOUT rows have an empty `browser`; their raw UA can only come from the linked `candidate_sessions.user_agent`. Sessions created by the migration's one-per-candidate backfill have no UA at all, so rows linked to them (or to no session) have no source and stay NULL until the candidate signs in again.
 
 1. **Link `session_id`** by attaching each row to the latest session that began at or before it and had not ended:
 
@@ -60,7 +60,7 @@ update public.candidate_session_logs l
 
    The migration backfilled only one historical session per candidate (their last login), so older events stay unlinked. That is correct, because no session row exists for them.
 
-2. **Parse UA columns** from `browser`. Start with a dry run, then apply:
+2. **Parse UA columns** from `browser`, falling back to the linked session's `user_agent` (which is also copied into an empty `browser`). Run step 1 first so more rows have a session link. Existing values are never overwritten. Start with a dry run, then apply:
 
 ```
 cd backend
