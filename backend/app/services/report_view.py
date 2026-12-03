@@ -354,11 +354,6 @@ def build_report_view(report: dict[str, Any]) -> dict[str, Any]:
         "total_completed": total_completed,
         "total_assessments": total_assessments,
         "incomplete": incomplete,
-        "completion_label": (
-            f"Incomplete - {total_completed} / {total_assessments} assessments completed"
-            if incomplete and total_assessments
-            else None
-        ),
         "summary": summary,
         "synthesis_status": str(report.get("synthesis_status") or "pending"),
         "strengths": _as_list(report.get("strengths")),

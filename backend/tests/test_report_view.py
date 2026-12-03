@@ -133,7 +133,8 @@ def test_build_report_view_incomplete_lists_not_started_without_bar():
         }
     )
     assert view["total_completed"] == 1
-    assert view["completion_label"] == "Incomplete - 1 / 2 assessments completed"
+    assert view["total_assessments"] == 2 and view["incomplete"] is True
+    assert "completion_label" not in view
     rows = view["groups"][0]["rows"]
     logic = next(r for r in rows if r["assessment_name"] == "Logic")
     assert logic["not_started"] is True

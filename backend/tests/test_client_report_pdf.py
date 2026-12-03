@@ -300,7 +300,10 @@ def test_incomplete_report_html_shows_counts_not_started_and_keeps_bar_colour():
     html = ReportService.render_report_html(
         _incomplete_report(uuid4()).model_dump(mode="json")
     )
-    assert "Incomplete - 5 / 7 assessments completed" in html
+    assert '<p class="mq-meta-value">5 / 7</p>' in html
+    # The header shows only X / Y, not a duplicate "Incomplete - ..." subtitle.
+    assert "Incomplete - 5 / 7" not in html
+    assert "mq-incomplete-label" not in html
     assert "mq-not-started-badge" in html and ">Not started<" in html
     # HR score bar colours are unchanged.
     assert "#7048E2" in html and "#e5e7eb" in html
