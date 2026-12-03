@@ -8,7 +8,9 @@ supersedes any open code subject to a per-email send cap.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from uuid import UUID, uuid4
 
 import jwt
@@ -40,7 +42,14 @@ from app.services.candidate_sessions import (
     CONCURRENT_SESSION_DETAIL,
     login_would_be_blocked,
 )
-from app.services.email import send_candidate_otp_email
+from app.services.email import send_candidate_otp_email, ses_configured
+from app.services.otp_delivery import (
+    Schedule,
+    deliver_otp_in_background,
+    elapsed_ms,
+    log_send_timing,
+    run_with_session,
+)
 
 logger = logging.getLogger("app.candidate_otp")
 
@@ -59,10 +68,13 @@ _MAIL_FAILED = "Could not send the verification email. Try again."
 class CandidateOtpError(Exception):
     """Mapped to an HTTP error by the candidate routes. Detail is client-safe."""
 
-    def __init__(self, status_code: int, detail: str) -> None:
+    def __init__(
+        self, status_code: int, detail: str, *, retry_after: int | None = None
+    ) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+        self.retry_after = retry_after
 
 
 def issue_candidate_otp_token(challenge_id: UUID, email: str, access_code: str) -> str:
@@ -275,12 +287,21 @@ async def _supersede_open(
         row.otp_hash = ""
 
 
+async def _finalize_delivered(
+    db: AsyncSession, email: str, now: datetime, challenge_id: UUID
+) -> None:
+    """Invalidate earlier open codes once the new one was delivered."""
+    await _supersede_open(db, email, now, keep_id=challenge_id)
+    await db.commit()
+
+
 async def request_candidate_otp(
     db: AsyncSession,
     access_code: str,
     email: str,
     *,
     device_id: str | None = None,
+    schedule: Schedule | None = None,
 ) -> CandidateOtpChallengeResponse:
     """Validate the target, store a code challenge, and email the code.
 
@@ -292,6 +313,9 @@ async def request_candidate_otp(
         access_code: Package or per-candidate access code.
         email: Candidate email (normalized here).
         device_id: Incoming ``X-Device-Id`` for the single-device lock check.
+        schedule: ``BackgroundTasks.add_task``. When given, the email is sent
+            after the response (see ``otp_delivery``); when None it is sent
+            inline and a failure raises 503.
 
     Returns:
         ``otp_required`` plus a signed temp token.
@@ -300,6 +324,7 @@ async def request_candidate_otp(
         CandidateOtpError: 400 bad target, 429 lock or send cap, 503 mail down.
         HTTPException: 409 when another device holds an active session.
     """
+    started = time.perf_counter()
     normalized_email = email.strip().lower()
     code_value = access_code.strip()
     await _validate_login_target(db, code_value, normalized_email)
@@ -311,7 +336,13 @@ async def request_candidate_otp(
         # on another device).
         if await login_would_be_blocked(db, existing.id, device_id):
             raise HTTPException(status_code=409, detail=CONCURRENT_SESSION_DETAIL)
+    validate_ms = elapsed_ms(started)
 
+    if schedule is not None and not ses_configured():
+        # Background delivery cannot report failure, so refuse up front.
+        raise CandidateOtpError(503, _MAIL_FAILED)
+
+    db_started = time.perf_counter()
     now = datetime.now(timezone.utc)
     # Serialize the send-cap check + insert per email, as in admin OTP.
     await db.execute(
@@ -328,10 +359,11 @@ async def request_candidate_otp(
     )
     if block is not None:
         reason, remaining = block
-        detail = (
-            cooldown_message(remaining) if reason == "cooldown" else _SEND_WINDOW_BLOCK
-        )
-        raise CandidateOtpError(429, detail)
+        if reason == "cooldown":
+            raise CandidateOtpError(
+                429, cooldown_message(remaining), retry_after=remaining
+            )
+        raise CandidateOtpError(429, _SEND_WINDOW_BLOCK)
 
     challenge_id = uuid4()
     otp = generate_otp()
@@ -356,21 +388,54 @@ async def request_candidate_otp(
         await db.rollback()
         raise
 
-    try:
-        await send_candidate_otp_email(normalized_email, otp)
-    except Exception as exc:
-        logger.error(
-            "candidate_otp_delivery_failed",
-            extra={"event": "candidate_otp_delivery_failed", "error_type": type(exc).__name__},
-        )
-        # Undo the unsent challenge so it neither works nor counts toward the
-        # send cap / cooldown (same outcome as the old rollback).
-        await discard_challenge(db, CandidateLoginChallenge, challenge_id)
-        raise CandidateOtpError(503, _MAIL_FAILED) from exc
+    db_ms = elapsed_ms(db_started)
 
-    # Only invalidate earlier codes once the new one is delivered.
-    await _supersede_open(db, normalized_email, now, keep_id=challenge_id)
-    await db.commit()
+    if schedule is not None:
+        schedule(
+            deliver_otp_in_background,
+            portal="candidate",
+            send=partial(send_candidate_otp_email, normalized_email, otp),
+            on_success=partial(
+                run_with_session, _finalize_delivered, normalized_email, now, challenge_id
+            ),
+            on_failure=partial(
+                run_with_session, discard_challenge, CandidateLoginChallenge, challenge_id
+            ),
+        )
+        log_send_timing(
+            "candidate",
+            mode="background",
+            validate_ms=validate_ms,
+            db_ms=db_ms,
+            total_ms=elapsed_ms(started),
+        )
+    else:
+        send_started = time.perf_counter()
+        try:
+            await send_candidate_otp_email(normalized_email, otp)
+        except Exception as exc:
+            logger.error(
+                "candidate_otp_delivery_failed",
+                extra={
+                    "event": "candidate_otp_delivery_failed",
+                    "error_type": type(exc).__name__,
+                },
+            )
+            # Undo the unsent challenge so it neither works nor counts toward
+            # the send cap / cooldown (same outcome as the old rollback).
+            await discard_challenge(db, CandidateLoginChallenge, challenge_id)
+            raise CandidateOtpError(503, _MAIL_FAILED) from exc
+        send_ms = elapsed_ms(send_started)
+        # Only invalidate earlier codes once the new one is delivered.
+        await _finalize_delivered(db, normalized_email, now, challenge_id)
+        log_send_timing(
+            "candidate",
+            mode="inline",
+            validate_ms=validate_ms,
+            db_ms=db_ms,
+            send_ms=send_ms,
+            total_ms=elapsed_ms(started),
+        )
 
     logger.info(
         "candidate_otp_issued",

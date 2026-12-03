@@ -86,7 +86,7 @@ describe('AdminLogin OTP', () => {
     await user.paste('123456');
 
     await waitFor(() => {
-      expect(verifyAdminOtp).toHaveBeenCalledWith('t'.repeat(24), '123456');
+      expect(verifyAdminOtp).toHaveBeenCalledWith('t'.repeat(24), '123456', { signal: expect.any(AbortSignal) });
     });
     expect(await screen.findByRole('heading', { name: 'Ops dashboard' })).toBeInTheDocument();
     expect(establishAdminSession).toHaveBeenCalled();

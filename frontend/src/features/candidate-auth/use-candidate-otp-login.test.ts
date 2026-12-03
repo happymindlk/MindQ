@@ -78,7 +78,7 @@ describe('useCandidateOtpLogin', () => {
     const { result } = renderHook(() => useCandidateOtpLogin('HM-1', vi.fn()));
     fill(result);
     await act(() => result.current.sendCode());
-    expect(sendCandidateOtp).toHaveBeenCalledWith(complete);
+    expect(sendCandidateOtp).toHaveBeenCalledWith(complete, { signal: expect.any(AbortSignal) });
     expect(result.current.tempToken).toBe('temp-token-value');
     expect(result.current.step).toBe('code');
     expect(result.current.cooldown).toBe(RESEND_COOLDOWN_SECONDS);
@@ -148,7 +148,9 @@ describe('useCandidateOtpLogin', () => {
     act(() => result.current.setCode('123456'));
     await act(() => result.current.verifyCode());
 
-    expect(verifyCandidateOtp).toHaveBeenCalledWith(complete, '123456', 'temp-token-value');
+    expect(verifyCandidateOtp).toHaveBeenCalledWith(complete, '123456', 'temp-token-value', {
+      signal: expect.any(AbortSignal),
+    });
     expect(persistCandidateSession).toHaveBeenCalledWith(session);
     expect(onAuthenticated).toHaveBeenCalledWith(session);
     expect(result.current.loading).toBe(false);
@@ -272,5 +274,100 @@ describe('useCandidateOtpLogin', () => {
     expect(result.current.termsAccepted).toBe(true);
     expect(result.current.identity.firstName).toBe('Ada');
     expect(result.current.identity.lastName).toBe('Lovelace');
+  });
+
+  it('ignores a second send while the first is still in flight', async () => {
+    let resolveSend: (token: string) => void = () => undefined;
+    sendCandidateOtp.mockImplementation(
+      () => new Promise<string>((resolve) => {
+        resolveSend = resolve;
+      }),
+    );
+    const { result } = renderHook(() => useCandidateOtpLogin('HM-1', vi.fn()));
+    fill(result);
+    let first: Promise<void> = Promise.resolve();
+    act(() => {
+      first = result.current.sendCode();
+    });
+    expect(result.current.loading).toBe(true);
+    await act(() => result.current.sendCode());
+    expect(sendCandidateOtp).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveSend('temp-token-value');
+      await first;
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.step).toBe('code');
+  });
+
+  it('aborts an in-flight send on unmount and starts no timer afterwards', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    let resolveSend: (token: string) => void = () => undefined;
+    sendCandidateOtp.mockImplementation(
+      (_identity: unknown, options: { signal: AbortSignal }) => {
+        signal = options.signal;
+        return new Promise<string>((resolve) => {
+          resolveSend = resolve;
+        });
+      },
+    );
+    const { result, unmount } = renderHook(() => useCandidateOtpLogin('HM-1', vi.fn()));
+    fill(result);
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.sendCode();
+    });
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    resolveSend('late-token');
+    await pending;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('clears loading and shows the timeout message when the request times out', async () => {
+    const timeout = Object.assign(new Error('The server took too long to respond. Try again.'), {
+      status: 0,
+      code: 'TIMEOUT',
+    });
+    sendCandidateOtp.mockRejectedValue(timeout);
+    const { result } = renderHook(() => useCandidateOtpLogin('HM-1', vi.fn()));
+    fill(result);
+    await act(() => result.current.sendCode());
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBe('The server took too long to respond. Try again.');
+  });
+
+  it('starts the resend countdown from Retry-After on a 429', async () => {
+    vi.useFakeTimers();
+    const err = Object.assign(new Error('Please wait 42 seconds before requesting another code.'), {
+      status: 429,
+      retryAfterSeconds: 42,
+    });
+    sendCandidateOtp.mockRejectedValue(err);
+    const { result } = renderHook(() => useCandidateOtpLogin('HM-1', vi.fn()));
+    fill(result);
+    await act(() => result.current.sendCode());
+    expect(result.current.cooldown).toBe(42);
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('keeps exactly one interval for the whole cooldown and none after it ends', async () => {
+    vi.useFakeTimers();
+    sendCandidateOtp.mockResolvedValue('temp-token-value');
+    const setIntervalSpy = vi.spyOn(window, 'setInterval');
+    const { result } = renderHook(() => useCandidateOtpLogin('HM-1', vi.fn()));
+    fill(result);
+    await act(() => result.current.sendCode());
+    for (let i = 0; i < RESEND_COOLDOWN_SECONDS; i += 1) {
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
+    }
+    expect(result.current.cooldown).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+    setIntervalSpy.mockRestore();
   });
 });

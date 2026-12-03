@@ -88,6 +88,6 @@ async def test_candidate_otp_send_failure_discards_challenge(monkeypatch, _gates
 def test_ses_client_has_short_timeouts():
     from app.services.email import SES_CLIENT_CONFIG
 
-    assert SES_CLIENT_CONFIG.connect_timeout == 3
-    assert SES_CLIENT_CONFIG.read_timeout == 5
+    assert SES_CLIENT_CONFIG.connect_timeout == 2
+    assert SES_CLIENT_CONFIG.read_timeout == 4
     assert SES_CLIENT_CONFIG.retries == {"max_attempts": 2, "mode": "standard"}

@@ -87,7 +87,7 @@ describe('useAdminOtpLogin', () => {
       result.current.setCode('123456');
     });
     expect(verifyAdminOtp).toHaveBeenCalledTimes(1);
-    expect(verifyAdminOtp).toHaveBeenCalledWith(TOKEN, '123456');
+    expect(verifyAdminOtp).toHaveBeenCalledWith(TOKEN, '123456', { signal: expect.any(AbortSignal) });
     expect(establishAdminSession).toHaveBeenCalledTimes(1);
     expect(onAuthenticated).toHaveBeenCalledTimes(1);
   });
@@ -123,5 +123,46 @@ describe('useAdminOtpLogin', () => {
     expect(result.current.expired).toBe(true);
     expect(result.current.error).toBe('This code has expired. Resend a new code.');
     expect(result.current.canResend).toBe(true);
+  });
+
+  it('stops ticking once both countdowns reach zero and restarts on resend', async () => {
+    const { result } = await reachOtp();
+    expect(vi.getTimerCount()).toBe(1);
+    await act(async () => {
+      vi.advanceTimersByTime(5 * 60 * 1000);
+    });
+    expect(result.current.expired).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await act(async () => {
+      await result.current.resend();
+    });
+    expect(result.current.secondsRemaining).toBe(300);
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('aborts the in-flight request and clears the tick on unmount', async () => {
+    const { unmount } = await reachOtp();
+    let signal: AbortSignal | undefined;
+    verifyAdminOtp.mockImplementation((_t: string, _c: string, options: { signal: AbortSignal }) => {
+      signal = options.signal;
+      return new Promise(() => undefined);
+    });
+    const hook = renderHook(() => useAdminOtpLogin(vi.fn()));
+    act(() => {
+      hook.result.current.setEmail('ops@mindq.com');
+      hook.result.current.setPassword('secret');
+    });
+    await act(async () => {
+      await hook.result.current.submitCredentials();
+    });
+    await act(async () => {
+      hook.result.current.setCode('123456');
+    });
+    expect(hook.result.current.loading).toBe(true);
+    unmount();
+    hook.unmount();
+    expect(signal?.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

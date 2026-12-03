@@ -13,7 +13,9 @@ import hashlib
 import hmac
 import logging
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -32,7 +34,14 @@ from app.schemas.admin_auth import (
     AdminProfile,
     AdminTokenResponse,
 )
-from app.services.email import send_admin_otp_email
+from app.services.email import send_admin_otp_email, ses_configured
+from app.services.otp_delivery import (
+    Schedule,
+    deliver_otp_in_background,
+    elapsed_ms,
+    log_send_timing,
+    run_with_session,
+)
 from app.services.supabase_password import (
     SupabaseAuthUnavailable,
     SupabasePasswordSession,
@@ -378,25 +387,27 @@ async def _recent_sends(db: AsyncSession, user_id: UUID, now: datetime) -> list[
     )
 
 
-async def _supersede_open(db: AsyncSession, user_id: UUID, now: datetime) -> list[str]:
+async def _supersede_open(
+    db: AsyncSession, user_id: UUID, now: datetime, *, keep_id: UUID | None = None
+) -> list[str]:
     """Burn every open, unlocked challenge and return session tokens to revoke.
 
     Args:
         db: Async database session.
         user_id: Admin whose previous codes must die.
         now: Current UTC time.
+        keep_id: Challenge to leave open (the one just delivered).
 
     Returns:
         Access tokens that were held for those challenges.
     """
-    rows = (
-        await db.execute(
-            select(AdminLoginChallenge).where(
-                AdminLoginChallenge.user_id == user_id,
-                AdminLoginChallenge.consumed_at.is_(None),
-            )
-        )
-    ).scalars().all()
+    query = select(AdminLoginChallenge).where(
+        AdminLoginChallenge.user_id == user_id,
+        AdminLoginChallenge.consumed_at.is_(None),
+    )
+    if keep_id is not None:
+        query = query.where(AdminLoginChallenge.id != keep_id)
+    rows = (await db.execute(query)).scalars().all()
     tokens: list[str] = []
     for row in rows:
         if row.locked_until is not None and _aware(row.locked_until) > now:
@@ -461,8 +472,30 @@ async def _discard_password_session(session: SupabasePasswordSession) -> None:
     await revoke_supabase_session(session.access_token)
 
 
+async def _finalize_delivered(
+    db: AsyncSession, user_id: UUID, now: datetime, challenge_id: UUID
+) -> None:
+    """Burn earlier codes (and revoke their held sessions) once the new code is sent."""
+    stale_tokens = await _supersede_open(db, user_id, now, keep_id=challenge_id)
+    await db.commit()
+    for token in stale_tokens:
+        await revoke_supabase_session(token)
+
+
+async def _discard_undelivered(
+    db: AsyncSession, challenge_id: UUID, session: SupabasePasswordSession
+) -> None:
+    """Drop a challenge whose email failed, and revoke the session it withheld."""
+    await discard_challenge(db, AdminLoginChallenge, challenge_id)
+    await _discard_password_session(session)
+
+
 async def start_admin_login(
-    db: AsyncSession, email: str, password: str
+    db: AsyncSession,
+    email: str,
+    password: str,
+    *,
+    schedule: Schedule | None = None,
 ) -> AdminLoginChallengeResponse:
     """Validate the password, store a code, and email it.
 
@@ -473,6 +506,9 @@ async def start_admin_login(
         db: Async database session.
         email: Admin email.
         password: Admin password.
+        schedule: ``BackgroundTasks.add_task``. When given, the email is sent
+            after the response (see ``otp_delivery``); when None it is sent
+            inline and a failure raises 503.
 
     Returns:
         ``otp_required`` plus a signed temp token.
@@ -481,6 +517,7 @@ async def start_admin_login(
         AdminLoginError: 401 bad credentials, 403 non-admin, 429 lock or
             send cap, 503 when auth or mail is down.
     """
+    started = time.perf_counter()
     normalized = email.strip().lower()
     try:
         session = await verify_supabase_password(normalized, password)
@@ -495,7 +532,14 @@ async def start_admin_login(
     if membership is None:
         await _discard_password_session(session)
         raise AdminLoginError(403, _NOT_ADMIN)
+    validate_ms = elapsed_ms(started)
 
+    if schedule is not None and not ses_configured():
+        # Background delivery cannot report failure, so refuse up front.
+        await _discard_password_session(session)
+        raise AdminLoginError(503, _MAIL_FAILED)
+
+    db_started = time.perf_counter()
     now = datetime.now(timezone.utc)
     try:
         await _retire_expired(db, now)
@@ -517,7 +561,6 @@ async def start_admin_login(
         await _discard_password_session(session)
         raise _send_block_error(block)
 
-    stale_tokens = await _supersede_open(db, session.user_id, now)
     challenge_id = uuid4()
     otp = generate_otp()
     row = AdminLoginChallenge(
@@ -533,25 +576,57 @@ async def start_admin_login(
         created_at=now,
     )
     db.add(row)
+    # Commit BEFORE calling SES (as candidate/HR OTP do): releases the
+    # advisory lock and pooled connection while the email is in flight. Older
+    # codes are only burned once the new one is delivered.
     try:
-        await db.flush()
-        await send_admin_otp_email(normalized, otp)
         await db.commit()
-    except ProgrammingError:
+    except Exception:
         await db.rollback()
         await _discard_password_session(session)
         raise
-    except Exception as exc:
-        await db.rollback()
-        await _discard_password_session(session)
-        logger.error(
-            "admin_otp_delivery_failed",
-            extra={"event": "admin_otp_delivery_failed", "error_type": type(exc).__name__},
-        )
-        raise AdminLoginError(503, _MAIL_FAILED) from exc
+    db_ms = elapsed_ms(db_started)
 
-    for token in stale_tokens:
-        await revoke_supabase_session(token)
+    if schedule is not None:
+        schedule(
+            deliver_otp_in_background,
+            portal="admin",
+            send=partial(send_admin_otp_email, normalized, otp),
+            on_success=partial(
+                run_with_session, _finalize_delivered, session.user_id, now, challenge_id
+            ),
+            on_failure=partial(
+                run_with_session, _discard_undelivered, challenge_id, session
+            ),
+        )
+        log_send_timing(
+            "admin",
+            mode="background",
+            validate_ms=validate_ms,
+            db_ms=db_ms,
+            total_ms=elapsed_ms(started),
+        )
+    else:
+        send_started = time.perf_counter()
+        try:
+            await send_admin_otp_email(normalized, otp)
+        except Exception as exc:
+            logger.error(
+                "admin_otp_delivery_failed",
+                extra={"event": "admin_otp_delivery_failed", "error_type": type(exc).__name__},
+            )
+            await _discard_undelivered(db, challenge_id, session)
+            raise AdminLoginError(503, _MAIL_FAILED) from exc
+        send_ms = elapsed_ms(send_started)
+        await _finalize_delivered(db, session.user_id, now, challenge_id)
+        log_send_timing(
+            "admin",
+            mode="inline",
+            validate_ms=validate_ms,
+            db_ms=db_ms,
+            send_ms=send_ms,
+            total_ms=elapsed_ms(started),
+        )
 
     logger.info(
         "admin_otp_issued",

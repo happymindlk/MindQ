@@ -278,7 +278,7 @@ def _routes(monkeypatch):
     app.dependency_overrides[get_db] = _no_db
     calls: list[tuple] = []
 
-    async def fake_start(_db, email, password):
+    async def fake_start(_db, email, password, *, schedule=None):
         calls.append(("login", email, password))
         if password == "wrong":
             raise AdminLoginError(401, "Invalid email or password")

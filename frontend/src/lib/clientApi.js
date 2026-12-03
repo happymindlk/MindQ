@@ -6,6 +6,7 @@ import {
 import { ApiError } from './api-error';
 import { API_ORIGIN as API_BASE } from './api-origin';
 import { apiFetch, requestJson } from './api-request';
+import { runWithDeadline } from './request-deadline';
 import { saveAttachmentResponse, saveReportResponse } from './download-response';
 import { reportsZipFilename } from '../features/mindq-report/report-filename';
 
@@ -116,25 +117,32 @@ export const clientApi = {
    * Supabase Auth email is involved).
    *
    * @param {string} email Registered corporate email.
+   * @param {{ signal?: AbortSignal }} [options] Caller cancellation (unmount).
    * @returns {Promise<string>} Temp token that must accompany the code at verify.
    */
-  async requestOtp(email) {
-    const res = await fetch(`${API_BASE}/api/v1/hr/auth/otp/send`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    if (!res.ok) {
-      const err = await responseError(res, 'Could not send code');
-      const retryAfter = Number.parseInt(res.headers?.get?.('Retry-After') || '', 10);
-      err.retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 0;
-      throw err;
-    }
-    const payload = await res.json();
-    if (!payload?.temp_token) {
-      throw new Error('Verification did not return a session. Request a new code.');
-    }
-    return payload.temp_token;
+  async requestOtp(email, { signal } = {}) {
+    return runWithDeadline(
+      async (deadlineSignal) => {
+        const res = await fetch(`${API_BASE}/api/v1/hr/auth/otp/send`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+          signal: deadlineSignal,
+        });
+        if (!res.ok) {
+          const err = await responseError(res, 'Could not send code');
+          const retryAfter = Number.parseInt(res.headers?.get?.('Retry-After') || '', 10);
+          err.retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 0;
+          throw err;
+        }
+        const payload = await res.json();
+        if (!payload?.temp_token) {
+          throw new Error('Verification did not return a session. Request a new code.');
+        }
+        return payload.temp_token;
+      },
+      { signal },
+    );
   },
 
   /**
@@ -145,16 +153,24 @@ export const clientApi = {
    * @param {string} email Corporate email the code was sent to.
    * @param {string} token Six-digit code from the email.
    * @param {string} tempToken Temp token returned by {@link clientApi.requestOtp}.
+   * @param {{ signal?: AbortSignal }} [options] Caller cancellation (unmount).
    * @returns {Promise<import('../pages/client/client-session').ClientSession>}
    */
-  async verifyOtp(email, token, tempToken) {
-    const res = await fetch(`${API_BASE}/api/v1/hr/auth/otp/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, otp_code: token, temp_token: tempToken }),
-    });
-    if (!res.ok) throw await responseError(res, 'Could not start client session');
-    return writeClientSession(await res.json());
+  async verifyOtp(email, token, tempToken, { signal } = {}) {
+    const payload = await runWithDeadline(
+      async (deadlineSignal) => {
+        const res = await fetch(`${API_BASE}/api/v1/hr/auth/otp/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, otp_code: token, temp_token: tempToken }),
+          signal: deadlineSignal,
+        });
+        if (!res.ok) throw await responseError(res, 'Could not start client session');
+        return res.json();
+      },
+      { signal },
+    );
+    return writeClientSession(payload);
   },
 
   signOut() {

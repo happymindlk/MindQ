@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Mail, RefreshCw } from 'lucide-react';
 import BrandLogo from '../../components/BrandLogo';
@@ -7,6 +7,7 @@ import { cachedQuery } from '../../lib/query-cache';
 import { CLIENT_DASHBOARD_KEY } from './use-client-dashboard';
 import { useClientSession } from './use-client-session';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
+import { isAbortError } from '../../lib/request-deadline';
 
 const CODE_LENGTH = 6;
 /**
@@ -77,30 +78,63 @@ export default function ClientLogin() {
     if (isAuthenticated) navigate(returnTo, { replace: true });
   }, [isAuthenticated, navigate, returnTo]);
 
+  const mountedRef = useRef(true);
+  // At most one OTP request in flight; aborted on unmount or "use a different email".
+  const requestRef = useRef(null);
   useEffect(() => {
-    if (cooldown <= 0) return undefined;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestRef.current?.abort();
+      requestRef.current = null;
+    };
+  }, []);
+
+  // One interval per cooldown window (not one per tick): started when the
+  // cooldown becomes active, cleared when it reaches 0 or on unmount.
+  const cooldownActive = cooldown > 0;
+  useEffect(() => {
+    if (!cooldownActive) return undefined;
     const id = window.setInterval(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
     return () => window.clearInterval(id);
-  }, [cooldown]);
+  }, [cooldownActive]);
 
-  const requestOtp = useCallback(async () => {
+  const beginRequest = useCallback(() => {
+    if (requestRef.current) return null;
+    const controller = new AbortController();
+    requestRef.current = controller;
     setError(null);
     setLoading(true);
+    return controller;
+  }, []);
+
+  const endRequest = useCallback((controller) => {
+    if (requestRef.current === controller) requestRef.current = null;
+    if (mountedRef.current) setLoading(false);
+  }, []);
+
+  const requestOtp = useCallback(async () => {
+    const controller = beginRequest();
+    if (!controller) return;
     try {
-      const issuedTempToken = await clientApi.requestOtp(email.trim().toLowerCase());
+      const issuedTempToken = await clientApi.requestOtp(email.trim().toLowerCase(), {
+        signal: controller.signal,
+      });
+      if (!mountedRef.current) return;
       setTempToken(issuedTempToken);
       setCode('');
       setStep('code');
       setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
+      if (!mountedRef.current || isAbortError(err)) return;
       setError(friendlyErrorMessage(err, 'Could not send code'));
       if (err.status === 429 && err.retryAfterSeconds > 0) {
         setCooldown(err.retryAfterSeconds);
       }
     } finally {
-      setLoading(false);
+      endRequest(controller);
     }
-  }, [email]);
+  }, [beginRequest, endRequest, email]);
 
   const sendCode = async (event) => {
     event.preventDefault();
@@ -108,24 +142,31 @@ export default function ClientLogin() {
   };
 
   const resendOtp = async () => {
-    if (cooldown > 0 || loading) return;
+    if (cooldown > 0 || requestRef.current) return;
     await requestOtp();
   };
 
   const verify = async (event) => {
     event.preventDefault();
-    setError(null);
-    setLoading(true);
-    let session = null;
+    const controller = beginRequest();
+    if (!controller) return;
     try {
-      session = await clientApi.verifyOtp(email.trim().toLowerCase(), code, tempToken);
+      const session = await clientApi.verifyOtp(email.trim().toLowerCase(), code, tempToken, {
+        signal: controller.signal,
+      });
+      // The session is already persisted by verifyOtp; keep context in sync
+      // even if the page unmounted meanwhile.
       signIn(session);
     } catch (err) {
-      setError(friendlyErrorMessage(err, 'Invalid code'));
+      if (mountedRef.current && !isAbortError(err)) {
+        setError(friendlyErrorMessage(err, 'Invalid code'));
+      }
       return;
     } finally {
-      setLoading(false);
+      endRequest(controller);
     }
+    if (!mountedRef.current) return;
+    setCooldown(0);
     try {
       // Warm the dashboard cache before navigation so the first paint hits cache.
       void cachedQuery(CLIENT_DASHBOARD_KEY, () => clientApi.getDashboard()).catch(() => undefined);
@@ -136,6 +177,9 @@ export default function ClientLogin() {
   };
 
   const resetEmail = () => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setLoading(false);
     setStep('email');
     setTempToken('');
     setCode('');

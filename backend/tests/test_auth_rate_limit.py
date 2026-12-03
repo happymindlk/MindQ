@@ -145,7 +145,7 @@ async def test_candidate_otp_send_rate_limit_returns_429(async_client, monkeypat
 
     from app.schemas.candidate import CandidateOtpChallengeResponse
 
-    async def fake_request(_db, _access_code, _email, *, device_id=None):
+    async def fake_request(_db, _access_code, _email, *, device_id=None, schedule=None):
         return CandidateOtpChallengeResponse(status="otp_required", temp_token="t" * 24)
 
     monkeypatch.setattr("app.api.v1.candidate_auth.request_candidate_otp", fake_request)
@@ -172,7 +172,7 @@ async def test_candidate_otp_send_email_rate_limit_returns_429(async_client, mon
 
     from app.schemas.candidate import CandidateOtpChallengeResponse
 
-    async def fake_request(_db, _access_code, _email, *, device_id=None):
+    async def fake_request(_db, _access_code, _email, *, device_id=None, schedule=None):
         return CandidateOtpChallengeResponse(status="otp_required", temp_token="t" * 24)
 
     monkeypatch.setattr("app.api.v1.candidate_auth.request_candidate_otp", fake_request)
