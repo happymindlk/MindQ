@@ -317,17 +317,17 @@ with ended as (
      where s.session_status = 'ACTIVE'
        and {predicate}
     returning s.id, s.corporate_id, s.candidate_id, s.logged_in_at, s.logged_out_at,
-              s.device_id, s.ip_hash, s.device_type, s.os_name, s.os_version,
-              s.browser_name, s.browser_version
+              s.device_id, s.ip_hash, s.user_agent, s.device_type, s.os_name,
+              s.os_version, s.browser_name, s.browser_version
 )
 insert into public.candidate_session_logs (
     corporate_id, candidate_id, event_type, occurred_at, duration_seconds,
-    device_id, ip_hash, session_id, device_type, os_name, os_version,
+    device_id, ip_hash, session_id, browser, device_type, os_name, os_version,
     browser_name, browser_version
 )
 select corporate_id, candidate_id, 'SESSION_END', logged_out_at,
        greatest(0, floor(extract(epoch from logged_out_at - logged_in_at)))::int,
-       device_id, ip_hash, id, device_type, os_name, os_version,
+       device_id, ip_hash, id, user_agent, device_type, os_name, os_version,
        browser_name, browser_version
   from ended
 """
@@ -396,6 +396,8 @@ def session_telemetry(portal_session: CandidateSession | None) -> dict:
         "session_id": portal_session.id,
         "device_id": portal_session.device_id,
         "ip_hash": portal_session.ip_hash,
+        # Raw UA text too, so the row can be re-parsed later (``browser``).
+        "browser": portal_session.user_agent,
         "user_agent": UserAgentInfo(
             raw=portal_session.user_agent,
             source=portal_session.ua_source,

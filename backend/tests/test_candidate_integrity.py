@@ -230,6 +230,56 @@ async def test_start_only_starts_the_requested_module(candidate_client, monkeypa
 
 
 @pytest.mark.asyncio
+async def test_start_records_module_start_with_parsed_os_and_browser(
+    async_client, monkeypatch
+):
+    """MODULE_START rows carry OS / browser parsed from the request headers."""
+    candidate = SimpleNamespace(id=uuid4(), corporate_id=uuid4(), package_id=uuid4())
+    db = _async_session()
+
+    async def _candidate():
+        return candidate
+
+    async def _db():
+        yield db
+
+    async def require_writable(session, cand, aid, for_update=False, include_questions=True):
+        return _assessment(aid), None
+
+    async def ensure_started(session, cand, assessment, progress, **_kwargs):
+        return SimpleNamespace(
+            status="IN_PROGRESS",
+            assessment_id=assessment.id,
+            started_at=datetime.now(timezone.utc),
+            expires_at=None,
+        )
+
+    monkeypatch.setattr(CandidateService, "require_writable_assessment", require_writable)
+    monkeypatch.setattr(CandidateService, "ensure_started", ensure_started)
+    app.dependency_overrides[get_current_candidate] = _candidate
+    app.dependency_overrides[get_db] = _db
+    android_edge = (
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Mobile Safari/537.36 EdgA/131.0.0.0"
+    )
+    try:
+        response = await async_client.post(
+            f"/api/v1/candidate/test/{uuid4()}/start",
+            headers={"User-Agent": android_edge, "X-Device-Id": "device-a"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 200
+    rows = [c.args[0] for c in db.add.call_args_list if getattr(c.args[0], "event_type", None) == "MODULE_START"]
+    (row,) = rows
+    assert row.device_type == "mobile"
+    assert (row.os_name, row.os_version) == ("Android", "14")
+    assert row.browser_name == "Edge Mobile"
+    assert row.browser_version and row.browser_version.startswith("131")
+    assert row.device_id == "device-a"
+
+
+@pytest.mark.asyncio
 async def test_get_test_carries_module_notices_at_test_level(candidate_client, monkeypatch):
     client, _ = candidate_client
     assessment_id = uuid4()

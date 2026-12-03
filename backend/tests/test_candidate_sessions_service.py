@@ -51,6 +51,31 @@ async def test_sweep_expires_before_abandoning_and_logs_session_end():
         assert "'SESSION_END'" in sql
 
 
+@pytest.mark.parametrize(
+    "sql", [cs.SWEEP_EXPIRED_SQL, cs.SWEEP_ABANDONED_SQL], ids=["expired", "abandoned"]
+)
+def test_sweep_copies_device_telemetry_and_raw_ua_onto_session_end(sql):
+    """SESSION_END rows carry the session's parsed UA columns and raw UA text."""
+    import re
+
+    def _cols(text: str) -> list[str]:
+        return [c.strip().removeprefix("s.") for c in text.split(",") if c.strip()]
+
+    returning = _cols(re.search(r"returning(.*?)\)\s*insert", sql, re.S).group(1))
+    inserted = _cols(re.search(r"candidate_session_logs \((.*?)\)", sql, re.S).group(1))
+    select_list = re.search(r"select (.*?)\s+from ended", sql, re.S).group(1)
+    # The duration expression has its own commas; collapse it to one item.
+    selected = _cols(re.sub(r"greatest\(0,.*?::int", "duration", select_list, flags=re.S))
+    assert len(inserted) == len(selected)
+    pairs = dict(zip(inserted, selected))
+    for column in ("device_type", "os_name", "os_version", "browser_name", "browser_version"):
+        assert column in returning
+        assert pairs[column] == column
+    assert "user_agent" in returning
+    assert pairs["browser"] == "user_agent"
+    assert pairs["session_id"] == "id"
+
+
 @pytest.mark.asyncio
 async def test_sweep_tolerates_unknown_rowcount():
     db = _RecordingDB(rowcounts=(-1, None))
