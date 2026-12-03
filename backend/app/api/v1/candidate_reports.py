@@ -346,6 +346,12 @@ def _progress_with_facet_scores(
                 score=getattr(row, "score", None),
                 status=getattr(row, "status", None),
                 completed_at=getattr(row, "completed_at", None),
+                # Timer fields: a sweep-finalized module (completed_at ==
+                # expires_at) is "Time up". Dropping them would build
+                # different outcomes (and a different synthesis cache key)
+                # than the background synthesis, which reads raw rows.
+                started_at=getattr(row, "started_at", None),
+                expires_at=getattr(row, "expires_at", None),
                 facet_scores=facet_scores,
                 derived_profile=getattr(row, "derived_profile", None),
                 score_details=getattr(row, "score_details", None),

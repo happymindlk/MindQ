@@ -476,11 +476,13 @@ async def _rerun_if_inputs_changed(
 
 
 async def prewarm_report_pdf(candidate_id: UUID) -> None:
-    """Compile and cache the MindQ Report PDF once the package is complete.
+    """Compile and cache the MindQ Report PDF once the report is ready.
 
     Runs after scoring / synthesis so HR and candidate downloads hit storage
-    instead of waiting on WeasyPrint. No-ops when the package is incomplete or
-    the narrative is still generating (that payload would churn the cache key).
+    instead of waiting on WeasyPrint. Ready means the package is complete, or
+    its deadline passed with >= 1 finished module (Incomplete). No-ops
+    otherwise, or while the narrative is still generating (that payload would
+    churn the cache key).
 
     Args:
         candidate_id: Candidate whose package may just have finished.
@@ -495,7 +497,7 @@ async def prewarm_report_pdf(candidate_id: UUID) -> None:
             candidate = await CandidateService.get_candidate(session, candidate_id)
             if not candidate:
                 return
-            if not await CandidateService.is_package_complete(session, candidate):
+            if not await CandidateService.is_report_ready(session, candidate):
                 return
             # Always assemble fresh here so the snapshot and PDF reflect the
             # latest scores / narrative (bypass read_report_snapshot). Never

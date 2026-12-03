@@ -633,6 +633,9 @@ class CandidateService:
         candidate.logged_in_at = None
         # A retake must notify HR again when the package re-completes (P2-02).
         candidate.hr_notified_at = None
+        # A retake is a fresh attempt: give its report a full synthesis budget
+        # again, or a candidate capped before the reset never gets a summary.
+        candidate.synthesis_attempt_count = 0
         await session.commit()
         await session.refresh(candidate)
         return candidate

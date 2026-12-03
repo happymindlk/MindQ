@@ -51,12 +51,38 @@ async def read_report_snapshot(
     if row.synthesis_status in ("generating", "pending", "failed"):
         return None
     try:
-        return MindQReportResponse.model_validate(row.payload)
+        report = MindQReportResponse.model_validate(row.payload)
     except Exception:
         logger.exception(
             "report_snapshot_invalid candidate_id=%s", candidate_id
         )
         return None
+    if snapshot_is_stale(report):
+        logger.info("report_snapshot_stale candidate_id=%s", candidate_id)
+        return None
+    return report
+
+
+def snapshot_is_stale(report: MindQReportResponse) -> bool:
+    """True for a snapshot that must never short-circuit live assembly.
+
+    A score-masked payload (any module withheld on a report that is not an
+    Incomplete-after-deadline one, or an Incomplete one with nothing
+    released) was written while results were still withheld. Serving it
+    after the deadline would show "View Report" with an empty breakdown and
+    no synthesis, and would stop report opens from queueing the refresh that
+    fixes it.
+
+    Args:
+        report: Parsed snapshot payload.
+
+    Returns:
+        Whether the caller should assemble the report live instead.
+    """
+    rows = report.competency_breakdown
+    if report.incomplete:
+        return not any(row.scores_released for row in rows)
+    return any(not row.scores_released for row in rows)
 
 
 async def upsert_report_snapshot(

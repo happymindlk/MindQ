@@ -482,8 +482,24 @@ def build_evidence(
     assessments: Iterable[Assessment],
     progresses: Iterable[CandidateProgress],
     responses: Iterable[CandidateResponse],
+    *,
+    withheld: Iterable[UUID] = (),
 ) -> list[dict[str, Any]]:
-    """Public evidence blob: no correct_answer / is_correct keys."""
+    """Public evidence blob: no correct_answer / is_correct keys.
+
+    Args:
+        assessments: Package assessments.
+        progresses: Candidate progress rows.
+        responses: Candidate response rows.
+        withheld: Assessments whose scores are not released (Not started on
+            an Incomplete report). They are listed by title + status only, so
+            reliability notes can mention them but Gemini never sees an empty
+            question bank it could summarise under an unscored key.
+
+    Returns:
+        One evidence entry per assessment, in package order.
+    """
+    withheld_ids = set(withheld)
     progress_by_assessment = {p.assessment_id: p for p in progresses}
     responses_by_assessment: dict[UUID, list[CandidateResponse]] = {}
     for response in responses:
@@ -492,6 +508,15 @@ def build_evidence(
     evidence: list[dict[str, Any]] = []
     for assessment in assessments:
         progress = progress_by_assessment.get(assessment.id)
+        if assessment.id in withheld_ids:
+            evidence.append(
+                {
+                    "title": assessment.title,
+                    "status": "NOT_STARTED",
+                    "note": "Not completed before the deadline; no results to report.",
+                }
+            )
+            continue
         resp_map = {
             str(r.question_id): _extract_answer(r.response)
             for r in responses_by_assessment.get(assessment.id, [])
@@ -805,9 +830,19 @@ def validate_narrative_keys(
     if expected:
         unexpected = got - expected
         if unexpected:
-            raise JdScoringUnavailable(
-                f"report_synthesis_unexpected_assessment_keys: {sorted(unexpected)}"
+            # E.g. a Not started module on an Incomplete report. The report
+            # only reads prose for released keys, so drop the stray entries
+            # instead of failing the whole synthesis (and burning one of the
+            # candidate's capped attempts on a retry that may repeat it).
+            logger.warning(
+                "report_synthesis_dropped_unexpected_keys keys=%s", sorted(unexpected)
             )
+            narrative.competency_breakdown = [
+                item
+                for item in narrative.competency_breakdown
+                if item.assessment_key.strip() in expected
+            ]
+            got -= unexpected
         missing = expected - got
         if missing:
             logger.warning(
@@ -1294,7 +1329,12 @@ class JdScoringService:
         candidate_name = candidate.full_name
         package_title = package.title if package else ""
         target_role = (getattr(package, "target_role", None) or "") if package else ""
-        evidence = build_evidence(assessments, progresses, responses)
+        evidence = build_evidence(
+            assessments,
+            progresses,
+            responses,
+            withheld=[o.id for o in outcomes if not o.scores_released],
+        )
         assessment_scores = prompt_assessments(outcomes)
 
         try:

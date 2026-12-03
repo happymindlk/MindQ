@@ -13,6 +13,7 @@ from app.services.package_completion import (
     completed_module_count,
     deadline_passed,
     is_running_timer,
+    load_candidate_modules,
     load_module_progress,
     module_display_status,
     report_eligible,
@@ -122,50 +123,99 @@ def _all(rows):
     return res
 
 
+def _row(cand_id, pkg_id, m, *, status=None, completed_at=None, expires_at=None,
+         answered=0, close_time=None, db_now=NOW):
+    return SimpleNamespace(
+        candidate_id=cand_id,
+        assessment_id=m.id,
+        package_id=pkg_id,
+        title=m.title,
+        position=m.position,
+        total_questions=m.total_questions,
+        status=status,
+        expires_at=expires_at,
+        completed_at=completed_at,
+        overtime=False,
+        answered=answered,
+        close_time=close_time,
+        db_now=db_now,
+    )
+
+
 @pytest.mark.asyncio
 async def test_load_module_progress_reports_answered_over_total_questions():
-    """5 / 7 modules done; one time-up module shows 7 / 10 questions answered."""
+    """5 / 7 modules done; one time-up module shows 7 / 10, in ONE round trip."""
     pkg_id, cand_id = uuid4(), uuid4()
     modules = [
-        SimpleNamespace(id=uuid4(), package_id=pkg_id, title=f"M{i}", position=i, total_questions=10)
+        SimpleNamespace(id=uuid4(), title=f"M{i}", position=i, total_questions=10)
         for i in range(7)
     ]
     start = NOW - timedelta(days=1)
-    progress = [
-        SimpleNamespace(
-            candidate_id=cand_id, assessment_id=m.id, status="COMPLETED",
-            completed_at=start, expires_at=start + timedelta(hours=1), overtime=False,
-        )
+    close = NOW - timedelta(hours=1)
+    rows = [
+        _row(cand_id, pkg_id, m, status="COMPLETED", completed_at=start,
+             expires_at=start + timedelta(hours=1), answered=10, close_time=close)
         for m in modules[:4]
-    ] + [
-        SimpleNamespace(
-            candidate_id=cand_id, assessment_id=modules[4].id, status="COMPLETED",
-            completed_at=start, expires_at=start, overtime=False,
-        )
     ]
-    answered = [(cand_id, m.id, 10) for m in modules[:4]] + [(cand_id, modules[4].id, 7)]
+    # Time-up: the sweep stamps completed_at = expires_at.
+    rows.append(_row(cand_id, pkg_id, modules[4], status="COMPLETED", completed_at=start,
+                     expires_at=start, answered=7, close_time=close))
+    rows += [_row(cand_id, pkg_id, m, close_time=close) for m in modules[5:]]
     session = AsyncMock()
-    session.execute = AsyncMock(side_effect=[_all(modules), _all(progress), _all(answered)])
+    session.execute = AsyncMock(return_value=_all(list(reversed(rows))))
 
-    index = await load_module_progress(
-        session,
-        [SimpleNamespace(id=cand_id, package_id=pkg_id)],
-        {pkg_id: NOW - timedelta(hours=1)},
-        now=NOW,
-    )
+    index = await load_module_progress(session, [SimpleNamespace(id=cand_id, package_id=pkg_id)])
 
-    rows = index.for_candidate(cand_id)
-    assert [r.status for r in rows] == ["completed"] * 4 + ["time_up", "not_started", "not_started"]
-    assert (rows[4].answered_questions, rows[4].total_questions) == (7, 10)
-    assert (rows[6].answered_questions, rows[6].total_questions) == (0, 10)
-    assert completed_module_count(rows) == 5
+    out = index.for_candidate(cand_id)
+    assert [r.status for r in out] == ["completed"] * 4 + ["time_up", "not_started", "not_started"]
+    assert (out[4].answered_questions, out[4].total_questions) == (7, 10)
+    assert (out[6].answered_questions, out[6].total_questions) == (0, 10)
+    assert completed_module_count(out) == 5
     assert not index.has_running_timer(cand_id)
 
-    # Totals come from jsonb_array_length (no JSONB load); answered skips JSON nulls.
-    totals_sql = str(session.execute.await_args_list[0].args[0])
-    answered_sql = str(session.execute.await_args_list[2].args[0])
-    assert "jsonb_array_length" in totals_sql
-    assert "jsonb_typeof" in answered_sql
+    assert session.execute.await_count == 1
+    sql = str(session.execute.await_args.args[0])
+    # Question totals: computed once per assessment inside a MATERIALIZED CTE.
+    assert "MATERIALIZED" in sql and "jsonb_array_length" in sql
+    # Answered counts skip JSON nulls; deadline + DB clock ride along.
+    assert "jsonb_typeof" in sql and "packages.close_time" in sql and "now()" in sql
+
+
+@pytest.mark.asyncio
+async def test_running_timer_uses_database_clock():
+    pkg_id, cand_id = uuid4(), uuid4()
+    m = SimpleNamespace(id=uuid4(), title="Timed", position=0, total_questions=5)
+    db_now = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    row = _row(cand_id, pkg_id, m, status="IN_PROGRESS",
+               expires_at=db_now + timedelta(minutes=5), db_now=db_now)
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=_all([row]))
+
+    index = await load_module_progress(session, [SimpleNamespace(id=cand_id, package_id=pkg_id)])
+
+    # App clock (2026) would also say "running"; the DB clock decides.
+    assert index.has_running_timer(cand_id)
+    row.expires_at = db_now - timedelta(seconds=1)
+    index = await load_module_progress(session, [SimpleNamespace(id=cand_id, package_id=pkg_id)])
+    assert not index.has_running_timer(cand_id)
+
+
+@pytest.mark.asyncio
+async def test_load_candidate_modules_resolves_package_in_sql():
+    pkg_id, cand_id = uuid4(), uuid4()
+    m = SimpleNamespace(id=uuid4(), title="Only", position=0, total_questions=3)
+    session = AsyncMock()
+    session.execute = AsyncMock(
+        return_value=_all([_row(cand_id, pkg_id, m, status="COMPLETED",
+                                completed_at=NOW, answered=3)])
+    )
+
+    out = await load_candidate_modules(session, cand_id)
+
+    assert [(r.status, r.answered_questions, r.total_questions) for r in out] == [("completed", 3, 3)]
+    sql = str(session.execute.await_args.args[0])
+    assert "SELECT candidates.package_id" in sql
+    assert session.execute.await_count == 1
 
 
 @pytest.mark.asyncio

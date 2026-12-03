@@ -18,6 +18,7 @@ from app.models.assessment import Assessment
 from app.models.candidate import Candidate
 from app.models.candidate_evaluation import CandidateEvaluation
 from app.models.candidate_progress import CandidateProgress
+from app.models.candidate_report import CandidateReport
 from app.models.corporate import Corporate
 from app.models.custom_technical_question import CustomTechnicalQuestion
 from app.models.global_module import GlobalModule
@@ -60,6 +61,7 @@ from app.schemas.question_payload import (
 from app.services.jd_scoring import evaluation_is_ok
 from app.services.package_completion import (
     candidate_completion,
+    deadline_passed,
     load_module_progress,
     module_display_status,
     package_deadline_passed,
@@ -1229,6 +1231,16 @@ class ClientPackageService:
             raise ClientPackageError("Deadline must be after the package open time")
 
         package.close_time = body.close_time
+        if not deadline_passed(body.close_time):
+            # Reopened (or no deadline): drop Incomplete report snapshots so a
+            # partial post-deadline report is never served while candidates
+            # can still finish. The next deadline is swept afresh (new key).
+            await session.execute(
+                delete(CandidateReport).where(
+                    CandidateReport.package_id == package_id,
+                    CandidateReport.payload["incomplete"].as_boolean().is_(True),
+                )
+            )
         try:
             await session.commit()
         except Exception:

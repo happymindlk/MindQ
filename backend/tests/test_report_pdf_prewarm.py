@@ -41,7 +41,7 @@ async def test_prewarm_skips_incomplete_package(monkeypatch):
     )
     monkeypatch.setattr(
         background.CandidateService,
-        "is_package_complete",
+        "is_report_ready",
         AsyncMock(return_value=False),
     )
     build = AsyncMock()
@@ -74,7 +74,7 @@ async def test_prewarm_skips_generating_synthesis(monkeypatch):
     )
     monkeypatch.setattr(
         background.CandidateService,
-        "is_package_complete",
+        "is_report_ready",
         AsyncMock(return_value=True),
     )
     monkeypatch.setattr(
@@ -107,7 +107,7 @@ async def test_prewarm_renders_and_stores_when_ready(monkeypatch):
     )
     monkeypatch.setattr(
         background.CandidateService,
-        "is_package_complete",
+        "is_report_ready",
         AsyncMock(return_value=True),
     )
     monkeypatch.setattr(
@@ -212,7 +212,7 @@ async def test_prewarm_warms_held_for_review_snapshot_and_pdf(monkeypatch):
     )
     monkeypatch.setattr(
         background.CandidateService,
-        "is_package_complete",
+        "is_report_ready",
         AsyncMock(return_value=True),
     )
     monkeypatch.setattr(
@@ -314,7 +314,7 @@ async def test_package_complete_lifecycle_warms_then_serves_from_cache(monkeypat
     )
     monkeypatch.setattr(
         background.CandidateService,
-        "is_package_complete",
+        "is_report_ready",
         AsyncMock(return_value=True),
     )
     monkeypatch.setattr(background, "score_ai_for_candidate", AsyncMock())
@@ -372,3 +372,32 @@ async def test_package_complete_lifecycle_warms_then_serves_from_cache(monkeypat
         )
     assert downloaded.cache_state == "HIT"
     assert downloaded.content == b"%PDF warmed"
+
+
+@pytest.mark.asyncio
+async def test_is_report_ready_for_incomplete_after_deadline(monkeypatch):
+    """Deadline passed with >= 1 finished module: prewarm / synthesis may run."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.services.candidate_service import CandidateService
+
+    candidate = SimpleNamespace(id=uuid4(), package_id=uuid4())
+    monkeypatch.setattr(
+        CandidateService, "is_package_complete", AsyncMock(return_value=False)
+    )
+
+    def _session(close_time, done):
+        close = MagicMock()
+        close.scalar_one_or_none.return_value = close_time
+        count = MagicMock()
+        count.scalar_one.return_value = done
+        session = AsyncMock()
+        session.execute = AsyncMock(side_effect=[close, count])
+        return session
+
+    past = datetime.now(timezone.utc) - timedelta(hours=1)
+    future = datetime.now(timezone.utc) + timedelta(hours=1)
+    assert await CandidateService.is_report_ready(_session(past, 5), candidate) is True
+    assert await CandidateService.is_report_ready(_session(past, 0), candidate) is False
+    assert await CandidateService.is_report_ready(_session(future, 5), candidate) is False
+    assert await CandidateService.is_report_ready(_session(None, 5), candidate) is False

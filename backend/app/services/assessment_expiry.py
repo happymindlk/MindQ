@@ -11,7 +11,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -20,11 +21,13 @@ from sqlalchemy.orm import defer
 
 from app.database import SessionLocal
 from app.exceptions import AssessmentAlreadySubmittedError
-from app.jobs.enqueue import enqueue_finalize_and_score_ai
+from app.jobs.enqueue import enqueue_finalize_and_score_ai, enqueue_refresh_report_synthesis
 from app.models.assessment import Assessment
 from app.models.candidate import Candidate
 from app.models.candidate_progress import CandidateProgress
+from app.models.package import Package
 from app.services.candidate_service import (
+    COMPLETED_STATUS,
     IN_PROGRESS_STATUS,
     CandidateService,
     is_display_expired,
@@ -370,3 +373,186 @@ async def run_expiry_sweep_loop(
         except asyncio.TimeoutError:
             continue
     logger.info("expiry_sweep_loop_stopped", extra={"event": "expiry_sweep_loop_stopped"})
+
+
+# --- Package deadline sweep ---------------------------------------------------
+
+# Packages whose close_time passed within this window are (re)checked each tick;
+# older ones fall back to the on-open report refresh.
+DEADLINE_SWEEP_LOOKBACK = timedelta(days=7)
+# Redis claim outlives the lookback so a package is swept once per deadline.
+DEADLINE_SWEEP_KEY_TTL_SECONDS = int((DEADLINE_SWEEP_LOOKBACK + timedelta(days=1)).total_seconds())
+
+
+def deadline_sweep_key(package_id: UUID, close_time: datetime) -> str:
+    """Redis claim key: one sweep per (package, deadline).
+
+    Extending or changing ``close_time`` yields a new key, so the package is
+    swept again when the new deadline passes.
+    """
+    stamp = (_aware(close_time) or close_time).timestamp()
+    return f"deadline-swept:{package_id}:{int(stamp)}"
+
+
+async def list_recently_closed_packages(
+    session: AsyncSession, *, lookback: timedelta = DEADLINE_SWEEP_LOOKBACK
+) -> list[tuple[UUID, datetime]]:
+    """Published, active packages whose ``close_time`` passed within ``lookback``.
+
+    Args:
+        session: Async database session.
+        lookback: How far back to look (database clock).
+
+    Returns:
+        ``(package_id, close_time)`` pairs, oldest deadline first.
+    """
+    stmt = (
+        select(Package.id, Package.close_time)
+        .where(
+            Package.close_time.is_not(None),
+            Package.close_time <= func.now(),
+            Package.close_time > func.now() - lookback,
+            Package.status == "published",
+            Package.is_active.is_(True),
+        )
+        .order_by(Package.close_time)
+    )
+    return [(pid, close) for pid, close in (await session.execute(stmt)).all()]
+
+
+async def closed_package_candidates(
+    session: AsyncSession, package_id: UUID
+) -> tuple[list[UUID], list[UUID]]:
+    """Candidates needing deadline work in one closed package (one query).
+
+    Args:
+        session: Async database session.
+        package_id: Package whose deadline just passed.
+
+    Returns:
+        ``(with_in_progress, partial)``: candidates holding any IN_PROGRESS
+        attempt (possible stuck timer), and candidates with
+        ``1 <= completed < total`` modules (Incomplete with a report).
+    """
+    total = (
+        select(func.count(Assessment.id))
+        .where(Assessment.package_id == package_id)
+        .scalar_subquery()
+    )
+    stmt = (
+        select(
+            Candidate.id,
+            func.count(CandidateProgress.id).filter(
+                CandidateProgress.status == COMPLETED_STATUS
+            ),
+            func.count(CandidateProgress.id).filter(
+                CandidateProgress.status == IN_PROGRESS_STATUS
+            ),
+            total,
+        )
+        .select_from(Candidate)
+        .outerjoin(CandidateProgress, CandidateProgress.candidate_id == Candidate.id)
+        .where(Candidate.package_id == package_id, Candidate.deleted_at.is_(None))
+        .group_by(Candidate.id)
+    )
+    with_in_progress: list[UUID] = []
+    partial: list[UUID] = []
+    for cand_id, completed, in_progress, total_modules in (await session.execute(stmt)).all():
+        completed, in_progress, total_modules = (
+            int(completed or 0),
+            int(in_progress or 0),
+            int(total_modules or 0),
+        )
+        if in_progress:
+            with_in_progress.append(cand_id)
+        if 1 <= completed < total_modules:
+            partial.append(cand_id)
+    return with_in_progress, partial
+
+
+async def process_closed_package(
+    session: AsyncSession, package_id: UUID
+) -> tuple[int, int]:
+    """Finalize stuck timers and queue evaluation for a just-closed package.
+
+    a) Every candidate with an IN_PROGRESS attempt goes through
+       ``finalize_expired_assessment`` (covers legacy rows with no
+       ``expires_at``); time-up modules finalize at their own deadline and
+       are scored. Untimed attempts are left alone: candidates may still
+       finish started work after the deadline (``ensure_portal_window``),
+       and that submit re-triggers scoring + synthesis.
+    b) Every Incomplete candidate with >= 1 finished module gets a report
+       refresh (technical backfill, JD synthesis, PDF prewarm, snapshot).
+
+    Args:
+        session: Async database session.
+        package_id: Package whose ``close_time`` passed.
+
+    Returns:
+        ``(finalized_modules, refreshes_queued)``.
+    """
+    with_in_progress, partial = await closed_package_candidates(session, package_id)
+    finalized = 0
+    scoring_queued: set[UUID] = set()
+    for cand_id in with_in_progress:
+        newly = await finalize_expired_assessment(session, cand_id, enqueue=True)
+        if newly:
+            # finalize_and_score_ai scores the time-up module, then runs
+            # synthesis + PDF prewarm itself. A parallel refresh would
+            # synthesize first and spend a capped attempt on stale inputs.
+            scoring_queued.add(cand_id)
+        finalized += len(newly)
+    queued = 0
+    for cand_id in partial:
+        if cand_id in scoring_queued:
+            continue
+        await enqueue_refresh_report_synthesis(cand_id, await_inline=False)
+        queued += 1
+    return finalized, queued
+
+
+async def sweep_closed_packages(redis: Any) -> dict[str, int]:
+    """Evaluate partially completed candidates as soon as a deadline passes.
+
+    Runs every minute (ARQ cron). Each ``(package, close_time)`` is claimed
+    with ``SET NX`` in Redis, so a deadline is processed exactly once across
+    workers; a failure releases the claim for the next tick. Synthesis and
+    PDF caches key on released scores, so nothing stale survives the
+    deadline.
+
+    Args:
+        redis: ARQ Redis pool (``ctx["redis"]``).
+
+    Returns:
+        Counts of packages swept, modules finalized, and refreshes queued.
+    """
+    totals = {"packages": 0, "finalized": 0, "queued": 0}
+    async with SessionLocal() as session:
+        packages = await list_recently_closed_packages(session)
+    for package_id, close_time in packages:
+        key = deadline_sweep_key(package_id, close_time)
+        if not await redis.set(key, "1", nx=True, ex=DEADLINE_SWEEP_KEY_TTL_SECONDS):
+            continue
+        try:
+            async with SessionLocal() as session:
+                finalized, queued = await process_closed_package(session, package_id)
+        except Exception:
+            logger.exception(
+                "deadline_sweep_package_failed package_id=%s",
+                package_id,
+                extra={"event": "deadline_sweep_package_failed"},
+            )
+            with contextlib.suppress(Exception):
+                await redis.delete(key)
+            continue
+        totals["packages"] += 1
+        totals["finalized"] += finalized
+        totals["queued"] += queued
+        logger.info(
+            "deadline_sweep_package package_id=%s finalized=%s queued=%s",
+            package_id,
+            finalized,
+            queued,
+            extra={"event": "deadline_sweep_package"},
+        )
+    return totals

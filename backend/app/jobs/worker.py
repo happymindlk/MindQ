@@ -13,6 +13,7 @@ from app.jobs.settings import redis_settings_from_url
 from app.jobs.tasks import (
     TASK_FUNCTIONS,
     task_reconcile_unscored,
+    task_sweep_closed_packages,
     task_sweep_expired_assessments,
     task_sweep_stale_sessions,
 )
@@ -64,6 +65,8 @@ class WorkerSettings:
     # Safety net every minute; exact-time finalize is deferred at module start.
     cron_jobs = [
         cron(task_sweep_expired_assessments, second={0, 30}, run_at_startup=True),
+        # Deadline passed: evaluate Incomplete (>= 1 finished) candidates now.
+        cron(task_sweep_closed_packages, second=10, run_at_startup=True),
         # Re-queue COMPLETED-but-unscored attempts every 5 minutes.
         cron(
             task_reconcile_unscored,
