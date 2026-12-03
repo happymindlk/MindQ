@@ -141,3 +141,115 @@ def test_build_report_view_incomplete_lists_not_started_without_bar():
     assert logic["score"] is None and logic["bar_width"] == 0.0
     math = next(r for r in rows if r["assessment_name"] == "Math")
     assert math["not_started"] is False and math["bar_width"] == 80.0
+
+
+def _six_of_seven_rows(*, released: bool) -> list[dict]:
+    """6 / 7: five on time, Personal Initiative "Time up", one never started."""
+    rows = [
+        {
+            "category": "Technical",
+            "assessment_name": f"Module {i}",
+            "score": 70.0 if released else None,
+            "status": "COMPLETED",
+            "scores_released": released,
+        }
+        for i in range(1, 6)
+    ]
+    rows.append(
+        {
+            "category": "Behavioral",
+            "assessment_name": "Personal Initiative Scale",
+            "score": 40.0 if released else None,
+            "status": "TIMED_OUT",
+            "timed_out": True,
+            "scores_released": released,
+        }
+    )
+    rows.append(
+        {
+            "category": "Behavioral",
+            "assessment_name": "Values",
+            "score": None,
+            # Before the deadline an unstarted module is still PENDING.
+            "status": "NOT_STARTED" if released else "PENDING",
+            "scores_released": False,
+        }
+    )
+    return rows
+
+
+def test_build_report_view_withheld_six_of_seven_shows_ratio_and_status_rows():
+    """Pre-deadline 6 / 7: never "1" (the lone time-up card) and no fake bar."""
+    view = build_report_view(
+        {
+            "candidate_full_name": "Kai Evans",
+            "synthesis_status": "pending",
+            "total_assessments_completed": 6,
+            "total_assessments": 7,
+            "incomplete": False,
+            "scores_withheld": True,
+            "competency_breakdown": _six_of_seven_rows(released=False),
+        }
+    )
+    assert (view["total_completed"], view["total_assessments"]) == (6, 7)
+    assert view["show_completion_ratio"] is True
+    assert view["scores_withheld"] is True
+    rows = [r for g in view["groups"] for r in g["rows"]]
+    assert len(rows) == 7 and all(r["withheld"] for r in rows)
+    pis = next(r for r in rows if r["assessment_name"] == "Personal Initiative Scale")
+    assert pis["status_label"] == "Time up"
+    assert pis["score"] is None and pis["timed_out"] is False
+    values = next(r for r in rows if r["assessment_name"] == "Values")
+    assert values["status_label"] == "Not started"
+
+
+def test_build_report_view_withheld_derived_from_rows_without_flag():
+    """Payloads from before ``scores_withheld`` existed are still recognised."""
+    view = build_report_view(
+        {
+            "candidate_full_name": "Kai Evans",
+            "total_assessments_completed": 6,
+            "total_assessments": 7,
+            "competency_breakdown": _six_of_seven_rows(released=False),
+        }
+    )
+    assert view["scores_withheld"] is True
+    assert view["total_completed"] == 6 and view["show_completion_ratio"] is True
+
+
+def test_build_report_view_incomplete_six_of_seven_after_deadline():
+    view = build_report_view(
+        {
+            "candidate_full_name": "Kai Evans",
+            "synthesis_status": "ok",
+            "executive_summary": "Summary.",
+            "total_assessments_completed": 6,
+            "total_assessments": 7,
+            "incomplete": True,
+            "competency_breakdown": _six_of_seven_rows(released=True),
+        }
+    )
+    assert (view["total_completed"], view["total_assessments"]) == (6, 7)
+    assert view["show_completion_ratio"] is True
+    assert view["scores_withheld"] is False
+    rows = [r for g in view["groups"] for r in g["rows"]]
+    pis = next(r for r in rows if r["assessment_name"] == "Personal Initiative Scale")
+    assert pis["timed_out"] is True and pis["score"] == 40.0
+    values = next(r for r in rows if r["assessment_name"] == "Values")
+    assert values["not_started"] is True and values["bar_width"] == 0.0
+
+
+def test_build_report_view_complete_candidate_has_no_ratio():
+    view = build_report_view(
+        {
+            "candidate_full_name": "Pat Doe",
+            "total_assessments_completed": 2,
+            "total_assessments": 2,
+            "competency_breakdown": [
+                {"category": "Technical", "assessment_name": "SQL", "score": 80},
+                {"category": "Technical", "assessment_name": "Go", "score": 60},
+            ],
+        }
+    )
+    assert view["total_completed"] == 2
+    assert view["show_completion_ratio"] is False and view["scores_withheld"] is False

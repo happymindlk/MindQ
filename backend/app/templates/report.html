@@ -565,7 +565,7 @@
                     </td>
                     <td>
                         <p class="mq-meta-label">Assessments completed</p>
-                        {% if view.incomplete and view.total_assessments %}
+                        {% if view.show_completion_ratio %}
                         <p class="mq-meta-value">{{ view.total_completed }} / {{ view.total_assessments }}</p>
                         {% else %}
                         <p class="mq-meta-value">{{ view.total_completed }}</p>
@@ -579,6 +579,8 @@
             <h2>Executive Summary</h2>
             {% if view.summary %}
             <p class="mq-summary">{{ view.summary }}</p>
+            {% elif view.scores_withheld %}
+            <p class="mq-fallback">Results are withheld until the candidate finishes every assessment or the package deadline passes.</p>
             {% elif view.synthesis_status == 'failed' %}
             <p class="mq-fallback">The executive summary could not be completed on the last attempt. It retries automatically when this report is reopened.</p>
             {% elif view.synthesis_status == 'skipped' %}
@@ -617,6 +619,8 @@
                                     <div><span class="mq-timed-out-badge">Timed Out / Incomplete</span></div>
                                     {% elif row.not_started %}
                                     <div><span class="mq-not-started-badge">Not started</span></div>
+                                    {% elif row.withheld %}
+                                    <div><span class="mq-not-started-badge mq-withheld-badge">{{ row.status_label }}</span></div>
                                     {% endif %}
                                 </div>
                             </td>

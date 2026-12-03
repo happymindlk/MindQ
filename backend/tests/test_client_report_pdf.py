@@ -307,3 +307,49 @@ def test_incomplete_report_html_shows_counts_not_started_and_keeps_bar_colour():
     assert "mq-not-started-badge" in html and ">Not started<" in html
     # HR score bar colours are unchanged.
     assert "#7048E2" in html and "#e5e7eb" in html
+
+
+def test_withheld_report_html_shows_ratio_and_status_only_rows():
+    """Pre-deadline 6 / 7: header reads 6 / 7, no fake 0% time-up bar."""
+    from app.services.report_service import ReportService
+
+    rows = [
+        {
+            "category": "Technical",
+            "assessment_name": f"Module {i}",
+            "status": "COMPLETED",
+            "scores_released": False,
+        }
+        for i in range(1, 6)
+    ]
+    rows += [
+        {
+            "category": "Behavioral",
+            "assessment_name": "Personal Initiative Scale",
+            "status": "TIMED_OUT",
+            "timed_out": True,
+            "scores_released": False,
+        },
+        {
+            "category": "Behavioral",
+            "assessment_name": "Values",
+            "status": "PENDING",
+            "scores_released": False,
+        },
+    ]
+    report = _report(
+        uuid4(),
+        total_assessments_completed=6,
+        total_assessments=7,
+        scores_withheld=True,
+        executive_summary="",
+        synthesis_status="pending",
+        competency_breakdown=rows,
+    )
+    html = ReportService.render_report_html(report.model_dump(mode="json"))
+    assert '<p class="mq-meta-value">6 / 7</p>' in html
+    assert "Results are withheld" in html
+    assert "Scoring may still be in progress" not in html
+    assert ">Time up<" in html and "Timed Out / Incomplete" not in html
+    assert '<div class="mq-bar-fill"' not in html
+    assert html.count('class="mq-not-started-badge mq-withheld-badge"') == 7

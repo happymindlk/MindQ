@@ -79,8 +79,16 @@ function ScoreBar({ score }) {
   );
 }
 
-/** @param {{ status: string }} props */
-function SynthesisFallback({ status }) {
+/** @param {{ status: string, withheld?: boolean }} props */
+function SynthesisFallback({ status, withheld = false }) {
+  if (withheld) {
+    return (
+      <p className="mq-fallback">
+        Results are withheld until the candidate finishes every assessment or the package
+        deadline passes.
+      </p>
+    );
+  }
   if (status === 'failed') {
     return (
       <p className="mq-fallback" role="status">
@@ -132,7 +140,7 @@ function NarrativeSkeleton({ lines, label }) {
 
 /**
  * @typedef {{ name: string, mean: number | null, positionPct: number | null, band: string | null }} SubscaleRow
- * @typedef {{ category: string, assessmentName: string, score: number | null, displayScore: string | null, band: string | null, scoreKind: string | null, summary: string, subscales: SubscaleRow[], timedOut: boolean, notStarted: boolean, statusNote: string | null }} BreakdownRow
+ * @typedef {{ category: string, assessmentName: string, score: number | null, displayScore: string | null, band: string | null, scoreKind: string | null, summary: string, subscales: SubscaleRow[], timedOut: boolean, notStarted: boolean, withheld: boolean, statusLabel: string | null, statusNote: string | null }} BreakdownRow
  * @typedef {{ category: string, average: number | null, rows: BreakdownRow[], summary: string | null }} CategoryGroup
  */
 
@@ -154,6 +162,20 @@ function toCategorySummaries(raw) {
     if (!(category in out)) out[category] = summary;
   });
   return out;
+}
+
+/**
+ * Module status chip for a score-masked breakdown row.
+ *
+ * @param {unknown} status
+ * @param {boolean} timedOut
+ */
+function withheldStatusLabel(status, timedOut) {
+  if (timedOut) return 'Time up';
+  const key = String(status || '').toUpperCase();
+  if (key === 'COMPLETED') return 'Completed';
+  if (key === 'IN_PROGRESS') return 'In progress';
+  return 'Not started';
 }
 
 /**
@@ -198,6 +220,27 @@ function toBreakdownRows(raw) {
           subscales: [],
           timedOut: false,
           notStarted: true,
+          withheld: false,
+          statusLabel: null,
+          statusNote: null,
+        };
+      }
+      // Scores withheld (deadline not passed): list the module with its status
+      // only — never drop it, and never draw a fake 0% bar for a time-up module.
+      if (item.scores_released === false) {
+        return {
+          category: String(item.category || 'Technical'),
+          assessmentName,
+          score: null,
+          displayScore: null,
+          band: null,
+          scoreKind: null,
+          summary: '',
+          subscales: [],
+          timedOut: false,
+          notStarted: false,
+          withheld: true,
+          statusLabel: withheldStatusLabel(item.status, timedOut),
           statusNote: null,
         };
       }
@@ -224,6 +267,8 @@ function toBreakdownRows(raw) {
         subscales,
         timedOut,
         notStarted: false,
+        withheld: false,
+        statusLabel: null,
         statusNote,
       };
     })
@@ -272,11 +317,16 @@ function toViewModel(data) {
       : null;
   // Prefer the rendered module count so the header never disagrees with the cards.
   const reportedCompleted = asNumber(data.total_assessments_completed);
-  const finishedRows = breakdown.filter((row) => !row.notStarted);
+  const finishedRows = breakdown.filter((row) => !row.notStarted && !row.withheld);
   const incomplete = data.incomplete === true;
+  const scoresWithheld =
+    data.scores_withheld === true || (!incomplete && breakdown.some((row) => row.withheld));
+  // Partial candidates (Incomplete after the deadline, or scores withheld
+  // before it) show the API's finalized count as "X / Y".
+  const partial = incomplete || scoresWithheld;
   const totalAssessments = Math.max(0, asNumber(data.total_assessments) ?? 0);
   const totalCompleted =
-    incomplete && reportedCompleted != null
+    partial && reportedCompleted != null
       ? Math.max(0, reportedCompleted)
       : finishedRows.length > 0
         ? finishedRows.length
@@ -289,7 +339,8 @@ function toViewModel(data) {
     targetRole: data.target_role ? String(data.target_role) : '—',
     totalCompleted,
     totalAssessments,
-    showCompletionRatio: incomplete && totalAssessments > 0,
+    showCompletionRatio: partial && totalAssessments > 0,
+    scoresWithheld,
     scoreCards: [],
     summary,
     synthesisStatus: typeof data.synthesis_status === 'string' ? data.synthesis_status : 'pending',
@@ -322,6 +373,9 @@ function CategoryBreakdown({ group }) {
                   <span className="mq-timed-out-badge">Timed Out / Incomplete</span>
                 )}
                 {row.notStarted && <span className="mq-not-started-badge">Not started</span>}
+                {row.withheld && (
+                  <span className="mq-not-started-badge mq-withheld-badge">{row.statusLabel}</span>
+                )}
               </span>
               {row.score != null ? <ScoreBar score={row.score} /> : <span />}
               <span className="mq-score-value">{formatRowValue(row)}</span>
@@ -446,7 +500,7 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
               ) : narrativeLoading ? (
                 <NarrativeSkeleton lines={5} label="Generating executive summary" />
               ) : (
-                <SynthesisFallback status={vm.synthesisStatus} />
+                <SynthesisFallback status={vm.synthesisStatus} withheld={vm.scoresWithheld} />
               )}
             </section>
 
