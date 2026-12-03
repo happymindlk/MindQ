@@ -45,6 +45,7 @@ def _candidate(*, corporate_id, logged_in: bool = True):
         email="ada@example.com",
         access_code="ABC-123",
         logged_in_at=datetime.now(timezone.utc) if logged_in else None,
+        synthesis_attempt_count=3,
     )
 
 
@@ -116,6 +117,8 @@ async def test_reset_assessment_clears_child_rows_and_login():
 
     assert result is candidate
     assert candidate.logged_in_at is None
+    # A capped candidate gets a fresh synthesis budget for the retake.
+    assert candidate.synthesis_attempt_count == 0
     # progress FOR UPDATE, responses DELETE, progress UPDATE, reports DELETE,
     # evaluations DELETE
     assert session.execute.await_count == 5

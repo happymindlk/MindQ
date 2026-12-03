@@ -32,8 +32,8 @@ def _client(session: AsyncMock, *, ops: bool = True) -> TestClient:
     return TestClient(application)
 
 
-def _row(package_id):
-    return {
+def _row(package_id, **overrides):
+    row = {
         "id": uuid4(),
         "corporate_id": uuid4(),
         "package_id": package_id,
@@ -49,7 +49,16 @@ def _row(package_id):
         "avg_score": Decimal("71.5"),
         "evaluated": False,
         "completed_at": None,
+        # Joined by the single overview query (consumed, never returned).
+        "package_close_time": None,
+        "db_now": NOW,
+        "has_running_timer": False,
     }
+    row.update(overrides)
+    return row
+
+
+NOW = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
 
 
 def _session(rows):
@@ -60,38 +69,9 @@ def _session(rows):
     return session
 
 
-def _scalar(value):
-    result = MagicMock()
-    result.scalar_one_or_none.return_value = value
-    return result
-
-
-def _all(rows):
-    result = MagicMock()
-    result.all.return_value = rows
-    return result
-
-
-def _package_session(rows, *, close_time=None, assessments=(), progress=(), answered=()):
-    """Overview rows → close_time → module assessments → progress → answered."""
-    overview = MagicMock()
-    overview.mappings.return_value.all.return_value = rows
-    session = AsyncMock()
-    session.execute = AsyncMock(
-        side_effect=[
-            overview,
-            _scalar(close_time),
-            _all(list(assessments)),
-            _all(list(progress)),
-            _all(list(answered)),
-        ]
-    )
-    return session
-
-
 def test_lists_candidates_filtered_by_package():
     package_id = uuid4()
-    session = _package_session([_row(package_id)])
+    session = _session([_row(package_id)])
 
     res = _client(session).get(f"/admin/candidates?package_id={package_id}")
 
@@ -105,92 +85,94 @@ def test_lists_candidates_filtered_by_package():
     assert body[0]["pipeline_status"] == "scoring"
     assert body[0]["deadline_passed"] is False
     assert body[0]["report_available"] is False
-    params = session.execute.await_args_list[0].args[1]
+    # Helper columns never leak; modules are lazy-loaded separately.
+    assert "db_now" not in body[0] and "package_close_time" not in body[0]
+    assert body[0]["assessments"] == []
+    # One round trip: overview + deadline + running-timer flag together.
+    assert session.execute.await_count == 1
+    stmt, params = session.execute.await_args.args
     assert params == {"package_id": str(package_id)}
+    sql = str(stmt)
+    assert "pk.close_time" in sql and "has_running_timer" in sql
 
 
-def _module(package_id, title, position, total_questions):
-    return SimpleNamespace(
-        id=uuid4(),
-        package_id=package_id,
-        title=title,
-        position=position,
-        total_questions=total_questions,
-    )
-
-
-def _prog(candidate_id, assessment_id, status, *, expires_at=None, completed_at=None, overtime=False):
-    return SimpleNamespace(
-        candidate_id=candidate_id,
-        assessment_id=assessment_id,
-        status=status,
-        expires_at=expires_at,
-        completed_at=completed_at,
-        overtime=overtime,
-    )
-
-
-def test_lists_incomplete_candidate_after_deadline_with_question_counts():
-    """Deadline passed with 5/7: Incomplete, Not started, time-up, 7/10 answered."""
+def test_lists_incomplete_candidate_after_deadline():
+    """Deadline passed with 5/7: Incomplete with a downloadable report, 1 query."""
     package_id = uuid4()
-    row = _row(package_id)
-    row.update(total_assessments=7, completed_assessments=5, logged_in_at=datetime(2026, 11, 1, tzinfo=timezone.utc))
-    modules = [_module(package_id, f"M{i}", i, 10) for i in range(7)]
-    deadline = datetime.now(timezone.utc) - timedelta(days=1)
-    start = deadline - timedelta(days=2)
-    progress = [
-        _prog(row["id"], m.id, "COMPLETED", completed_at=start + timedelta(minutes=5), expires_at=start + timedelta(minutes=30))
-        for m in modules[:4]
-    ]
-    # Module 5 ran out of time: the sweep stamps completed_at = expires_at.
-    progress.append(
-        _prog(row["id"], modules[4].id, "COMPLETED", completed_at=start, expires_at=start)
+    row = _row(
+        package_id,
+        total_assessments=7,
+        completed_assessments=5,
+        logged_in_at=NOW - timedelta(days=3),
+        package_close_time=NOW - timedelta(hours=1),
     )
-    answered = [(row["id"], m.id, 10) for m in modules[:4]] + [(row["id"], modules[4].id, 7)]
-    session = _package_session(
-        [row], close_time=deadline, assessments=modules, progress=progress, answered=answered
-    )
+    session = _session([row])
 
-    res = _client(session).get(f"/admin/candidates?package_id={package_id}")
+    (body,) = _client(session).get(f"/admin/candidates?package_id={package_id}").json()
 
-    assert res.status_code == 200
-    (body,) = res.json()
     assert body["pipeline_status"] == "incomplete"
     assert body["deadline_passed"] is True
     assert body["report_available"] is True
-    statuses = [m["status"] for m in body["assessments"]]
-    assert statuses == ["completed"] * 4 + ["time_up", "not_started", "not_started"]
-    time_up = body["assessments"][4]
-    assert (time_up["answered_questions"], time_up["total_questions"]) == (7, 10)
-    assert body["assessments"][5]["answered_questions"] == 0
+    assert session.execute.await_count == 1
+
+
+def test_incomplete_without_finished_modules_has_no_report():
+    package_id = uuid4()
+    row = _row(
+        package_id,
+        completed_assessments=0,
+        package_close_time=NOW - timedelta(hours=1),
+    )
+    (body,) = _client(_session([row])).get(f"/admin/candidates?package_id={package_id}").json()
+    assert body["pipeline_status"] == "incomplete"
+    assert body["report_available"] is False
 
 
 def test_running_timer_keeps_candidate_in_progress_after_deadline():
     package_id = uuid4()
-    row = _row(package_id)
-    module = _module(package_id, "Timed", 0, 10)
-    now = datetime.now(timezone.utc)
-    session = _package_session(
-        [row],
-        close_time=now - timedelta(minutes=1),
-        assessments=[module],
-        progress=[_prog(row["id"], module.id, "IN_PROGRESS", expires_at=now + timedelta(minutes=5))],
+    row = _row(
+        package_id,
+        package_close_time=NOW - timedelta(minutes=1),
+        has_running_timer=True,
     )
-
-    (body,) = _client(session).get(f"/admin/candidates?package_id={package_id}").json()
-
+    (body,) = _client(_session([row])).get(f"/admin/candidates?package_id={package_id}").json()
     assert body["pipeline_status"] == "scoring"
-    assert body["assessments"][0]["status"] == "in_progress"
+    assert body["report_available"] is False
 
 
-def test_lists_all_candidates_without_filter():
-    session = _session([])
+def test_deadline_uses_database_clock():
+    """``db_now`` (not the app clock) decides whether the deadline passed."""
+    package_id = uuid4()
+    row = _row(
+        package_id,
+        package_close_time=NOW + timedelta(minutes=5),
+        db_now=NOW,
+    )
+    (body,) = _client(_session([row])).get(f"/admin/candidates?package_id={package_id}").json()
+    assert body["deadline_passed"] is False
+    assert body["pipeline_status"] == "scoring"
+
+
+def test_lists_all_candidates_without_filter_still_gets_statuses():
+    rows = [
+        _row(uuid4(), completed_assessments=1, package_close_time=NOW - timedelta(hours=1)),
+        _row(uuid4(), completed_assessments=3),
+    ]
+    session = _session(rows)
 
     res = _client(session).get("/admin/candidates")
 
     assert res.status_code == 200
-    assert res.json() == []
+    assert [r["pipeline_status"] for r in res.json()] == ["incomplete", "completed"]
     assert session.execute.await_args.args[1] == {"package_id": None}
+    assert session.execute.await_count == 1
+
+
+def test_lists_empty_without_filter():
+    session = _session([])
+    res = _client(session).get("/admin/candidates")
+    assert res.status_code == 200
+    assert res.json() == []
 
 
 def test_rejects_non_ops_user():
@@ -198,6 +180,75 @@ def test_rejects_non_ops_user():
 
     res = _client(session, ops=False).get("/admin/candidates")
 
+    assert res.status_code == 403
+    session.execute.assert_not_called()
+
+
+def _module_row(candidate_id, package_id, title, position, status=None, *, answered=0,
+                total=10, expires_at=None, completed_at=None, overtime=False):
+    return SimpleNamespace(
+        candidate_id=candidate_id,
+        assessment_id=uuid4(),
+        package_id=package_id,
+        title=title,
+        position=position,
+        total_questions=total,
+        status=status,
+        expires_at=expires_at,
+        completed_at=completed_at,
+        overtime=overtime,
+        answered=answered,
+        close_time=NOW - timedelta(days=1),
+        db_now=NOW,
+    )
+
+
+def _all(rows):
+    result = MagicMock()
+    result.all.return_value = rows
+    return result
+
+
+def test_candidate_modules_endpoint_single_query_with_question_counts():
+    cand_id, pkg_id = uuid4(), uuid4()
+    start = NOW - timedelta(days=2)
+    rows = [
+        _module_row(cand_id, pkg_id, f"M{i}", i, "COMPLETED", answered=10,
+                    completed_at=start, expires_at=start + timedelta(hours=1))
+        for i in range(4)
+    ]
+    # Time-up: finalized by the sweep at its own timer deadline.
+    rows.append(
+        _module_row(cand_id, pkg_id, "M4", 4, "COMPLETED", answered=7,
+                    completed_at=start, expires_at=start)
+    )
+    rows += [_module_row(cand_id, pkg_id, f"M{i}", i) for i in (5, 6)]
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=_all(rows))
+
+    res = _client(session).get(f"/admin/candidates/{cand_id}/modules")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert [m["status"] for m in body] == ["completed"] * 4 + ["time_up", "not_started", "not_started"]
+    assert (body[4]["answered_questions"], body[4]["total_questions"]) == (7, 10)
+    assert body[5]["answered_questions"] == 0
+    assert session.execute.await_count == 1
+    sql = str(session.execute.await_args.args[0])
+    assert "MATERIALIZED" in sql and "candidates.deleted_at IS NULL" in sql
+
+
+def test_candidate_modules_unknown_candidate_is_empty():
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=_all([]))
+    res = _client(session).get(f"/admin/candidates/{uuid4()}/modules")
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+def test_candidate_modules_rejects_non_ops_user():
+    session = AsyncMock()
+    res = _client(session, ops=False).get(f"/admin/candidates/{uuid4()}/modules")
     assert res.status_code == 403
     session.execute.assert_not_called()
 
@@ -232,7 +283,6 @@ def test_scorecard_returns_all_sections():
                 "expires_at": None,
                 "overtime": False,
             }]),
-            _scalar(None),
         ]
     )
 
@@ -263,7 +313,6 @@ def test_scorecard_without_evaluation_returns_null():
             _result([]),
             _result([]),
             _result([]),
-            _scalar(None),
         ]
     )
 

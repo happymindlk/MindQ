@@ -74,6 +74,19 @@ export const adminApi = {
   },
 
   /**
+   * Per-assessment status + `answered / total` questions for one candidate.
+   * Lazy-loaded by Assessment History "Details" so the list stays lean.
+   * @param {string} candidateId
+   */
+  async getCandidateModules(candidateId) {
+    const rows = await authedJson(
+      `/api/v1/admin/candidates/${encodeURIComponent(candidateId)}/modules`,
+      'Failed to load assessment details',
+    );
+    return expectArray(rows, 'admin/candidates/modules');
+  },
+
+  /**
    * Full `corporates` row. Resolves to null when no company id is known yet.
    * @param {string | null | undefined} corporateId
    */

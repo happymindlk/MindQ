@@ -595,3 +595,49 @@ async def test_update_admin_package_applies_new_brief_and_cleared_deadline():
 
     assert captured["draft"].description == "New brief"
     assert captured["draft"].close_time is None
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_reopen_drops_incomplete_report_snapshots():
+    """Extending into the future must not keep serving a partial (Incomplete) report."""
+    package = SimpleNamespace(id=uuid4(), status="published", open_time=None, close_time=NOW)
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=_scalar_one(package))
+    future = datetime.now(timezone.utc) + timedelta(days=2)
+
+    await ClientPackageService.update_schedule(
+        session, package.id, PackageScheduleUpdate(close_time=future)
+    )
+
+    assert session.execute.await_count == 2
+    stmt = session.execute.await_args_list[1].args[0]
+    sql = str(stmt)
+    assert sql.startswith("DELETE FROM candidate_reports")
+    assert "candidate_reports.package_id" in sql and "incomplete" in str(stmt.compile().params)
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_removing_deadline_drops_incomplete_snapshots():
+    package = SimpleNamespace(id=uuid4(), status="published", open_time=None, close_time=NOW)
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=_scalar_one(package))
+
+    await ClientPackageService.update_schedule(
+        session, package.id, PackageScheduleUpdate(close_time=None)
+    )
+
+    assert str(session.execute.await_args_list[1].args[0]).startswith("DELETE FROM candidate_reports")
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_to_past_deadline_keeps_snapshots():
+    package = SimpleNamespace(id=uuid4(), status="published", open_time=None, close_time=NOW)
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=_scalar_one(package))
+
+    await ClientPackageService.update_schedule(
+        session, package.id, PackageScheduleUpdate(close_time=NOW - HOUR)
+    )
+
+    assert session.execute.await_count == 1

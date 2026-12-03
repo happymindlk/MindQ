@@ -703,3 +703,18 @@ def test_category_summaries_cover_released_modules_of_incomplete_report() -> Non
     masked = _outcome("Logic", "cognitive", None, key="A2", scores_released=False, status="NOT_STARTED")
     summaries = build_category_summaries("Ada Doe", [released, masked], None)
     assert [s.category for s in summaries] == ["Personality"]
+
+
+def test_synthesis_cache_key_changes_when_package_closes() -> None:
+    """Same progress rows: masked pre-deadline vs released post-deadline keys differ."""
+    from app.services.jd_scoring import synthesis_cache_key
+
+    done = _assessment("SQL")
+    never = _assessment("Go")
+    progress = [_progress(done, score=62.5)]
+    before = build_module_outcomes([done, never], progress, [], {}, package_closed=False)
+    after = build_module_outcomes([done, never], progress, [], {}, package_closed=True)
+    assert synthesis_cache_key("Analyst JD", before) != synthesis_cache_key("Analyst JD", after)
+    # Stable for identical inputs (no churn on every sweep tick).
+    again = build_module_outcomes([done, never], progress, [], {}, package_closed=True)
+    assert synthesis_cache_key("Analyst JD", after) == synthesis_cache_key("Analyst JD", again)

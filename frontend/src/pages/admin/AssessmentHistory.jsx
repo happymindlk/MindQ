@@ -4,12 +4,9 @@ import {
   Building2,
   CalendarClock,
   ChevronDown,
-  Download,
   Package,
   Pencil,
-  RotateCcw,
   Search,
-  Trash2,
   Users,
 } from 'lucide-react';
 import Input from '../../components/ui/Input';
@@ -22,20 +19,15 @@ import { useQueryParam } from '../../hooks/use-query-param';
 import Modal from '../../components/ui/Modal';
 import { SkeletonRows } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/useToast';
-import { adminApi, maskEmail } from '../../lib/adminApi';
-import { cachedQuery } from '../../lib/query-cache';
-import { formatDate } from '../../lib/format-date';
+import { adminApi } from '../../lib/adminApi';
+import { cachedQuery, invalidateQuery } from '../../lib/query-cache';
 import DeadlineLabel from '../../features/package-schedule/deadline-label';
-import ModuleProgressList from '../../features/candidate-progress/module-progress-list';
-import { completionLabel } from '../../lib/completion-labels';
+import HistoryCandidateRow, { CANDIDATE_MODULES_KEY, StatusBadge } from './history-candidate-row';
 import ExtendDeadlineModal from '../../features/package-schedule/extend-deadline-modal';
 import { CORPORATES_QUERY_KEY } from './corporates/use-corporates';
 import { PACKAGES_QUERY_KEY } from './corporates/use-corporate-packages';
 import {
-  PIPELINE_BADGE_VARIANT,
-  PIPELINE_LABEL,
   packageLifecycleStatus,
-  pipelineStatus,
 } from '../../lib/pipeline-status';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
 
@@ -66,15 +58,6 @@ function AccordionPanel({ open, children }) {
     >
       <div className="overflow-hidden min-h-0">{children}</div>
     </div>
-  );
-}
-
-function StatusBadge({ status }) {
-  const variant = PIPELINE_BADGE_VARIANT[status] || 'pending';
-  return (
-    <Badge variant={variant} showDot={status === 'completed'}>
-      {PIPELINE_LABEL[status] || status}
-    </Badge>
   );
 }
 
@@ -160,15 +143,6 @@ export default function AssessmentHistory() {
   const [search, setSearch] = useQueryParam('q');
   const [hrEmails, setHrEmails] = useState({});
   const [downloadingId, setDownloadingId] = useState(null);
-  const [expandedCandidates, setExpandedCandidates] = useState(() => new Set());
-  const toggleCandidateDetails = useCallback((id) => {
-    setExpandedCandidates((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
   const [deadlineTarget, setDeadlineTarget] = useState(null);
   const [resetTarget, setResetTarget] = useState(null);
   const [isResetting, setIsResetting] = useState(false);
@@ -316,7 +290,8 @@ export default function AssessmentHistory() {
     }
   };
 
-  const onDownloadReport = async (candidateId) => {
+  // Stable identity so memoized candidate rows skip re-rendering.
+  const onDownloadReport = useCallback(async (candidateId) => {
     setDownloadingId(candidateId);
     setError(null);
     try {
@@ -326,7 +301,7 @@ export default function AssessmentHistory() {
     } finally {
       setDownloadingId(null);
     }
-  };
+  }, []);
 
   const confirmResetAssessment = useCallback(async () => {
     if (!resetTarget) return;
@@ -338,6 +313,7 @@ export default function AssessmentHistory() {
         title: 'Assessment reset successfully. The candidate can now retake the test.',
       });
       const pkgId = resetTarget.package_id;
+      invalidateQuery(CANDIDATE_MODULES_KEY);
       setResetTarget(null);
       if (pkgId) await loadCandidates(pkgId);
     } catch (err) {
@@ -362,6 +338,7 @@ export default function AssessmentHistory() {
         description: `${deleteTarget.full_name || 'Candidate'} was removed from active lists.`,
       });
       const pkgId = deleteTarget.package_id;
+      invalidateQuery(CANDIDATE_MODULES_KEY);
       setDeleteTarget(null);
       if (pkgId) await loadCandidates(pkgId);
     } catch (err) {
@@ -592,127 +569,19 @@ export default function AssessmentHistory() {
                                     <span>Completed</span>
                                     <span className="text-right">Report</span>
                                   </li>
-                                  {filteredCands.map((cand) => {
-                                    const status = pipelineStatus(cand);
-                                    const score =
-                                      cand.technical_score ?? cand.avg_score;
-                                    const canDownload =
-                                      status === 'completed' || Boolean(cand.report_available);
-                                    const modules = cand.assessments ?? [];
-                                    const detailsOpen = expandedCandidates.has(cand.id);
-                                    const detailsId = `history-modules-${cand.id}`;
-                                    return (
-                                      <li key={cand.id}>
-                                        <div className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1.5 md:gap-2 ${gridCols} px-3 py-2.5 md:py-2 hover:bg-slate-100/70 dark:hover:bg-slate-900/80 transition-colors`}>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              navigate(`/admin/candidates/${cand.id}/report`)
-                                            }
-                                            className="min-w-0 text-left"
-                                          >
-                                            <span className="block text-sm text-slate-900 dark:text-slate-100 truncate">
-                                              {cand.full_name}
-                                            </span>
-                                            <span className="block text-xs text-slate-500 dark:text-slate-400 truncate">
-                                              {maskEmail(cand.email)}
-                                            </span>
-                                          </button>
-                                          <div className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1 md:contents">
-                                          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums self-center">
-                                            <span className="md:hidden">Progress </span>
-                                            {cand.completed_assessments}/
-                                            {cand.total_assessments}
-                                          </span>
-                                          {showScore && (
-                                            <span className="text-xs text-slate-900 dark:text-slate-100 tabular-nums self-center">
-                                              <span className="md:hidden text-slate-500 dark:text-slate-400">Score </span>
-                                              {score != null ? `${score}%` : '-'}
-                                            </span>
-                                          )}
-                                          <span className="self-center flex flex-col items-start gap-1">
-                                            <StatusBadge status={status} />
-                                            {status === 'incomplete' && (
-                                              <span className="text-2xs text-slate-500 dark:text-slate-400">
-                                                {completionLabel(cand)}
-                                              </span>
-                                            )}
-                                            {modules.length > 0 && (
-                                              <button
-                                                type="button"
-                                                onClick={() => toggleCandidateDetails(cand.id)}
-                                                aria-expanded={detailsOpen}
-                                                aria-controls={detailsId}
-                                                className="inline-flex items-center gap-1 text-2xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
-                                              >
-                                                <ChevronDown
-                                                  aria-hidden="true"
-                                                  className={`w-3 h-3 transition-transform ${detailsOpen ? '' : '-rotate-90'}`}
-                                                />
-                                                {detailsOpen ? 'Hide details' : 'Details'}
-                                              </button>
-                                            )}
-                                          </span>
-                                          <span className="text-xs text-slate-500 dark:text-slate-400 self-center">
-                                            <span className="md:hidden">Completed </span>
-                                            {formatDate(cand.completed_at)}
-                                          </span>
-                                          </div>
-                                          <span className="col-start-2 row-start-1 md:col-start-auto md:row-start-auto self-center flex justify-end gap-0.5">
-                                            {canDownload && (
-                                              <button
-                                                type="button"
-                                                title="Download Report"
-                                                aria-label="Download Report"
-                                                disabled={downloadingId === cand.id}
-                                                onClick={() => onDownloadReport(cand.id)}
-                                                className="p-1.5 rounded text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
-                                              >
-                                                <Download className="w-3.5 h-3.5" />
-                                              </button>
-                                            )}
-                                            {status !== 'pending' && (
-                                              <button
-                                                type="button"
-                                                title="Reset Assessment"
-                                                aria-label={`Reset assessment for ${cand.full_name}`}
-                                                onClick={() =>
-                                                  setResetTarget({
-                                                    id: cand.id,
-                                                    full_name: cand.full_name,
-                                                    package_id: pkg.id,
-                                                  })
-                                                }
-                                                className="p-1.5 rounded text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 disabled:opacity-40"
-                                              >
-                                                <RotateCcw className="w-3.5 h-3.5" />
-                                              </button>
-                                            )}
-                                            <button
-                                              type="button"
-                                              title="Delete candidate"
-                                              aria-label={`Delete ${cand.full_name}`}
-                                              onClick={() =>
-                                                setDeleteTarget({
-                                                  id: cand.id,
-                                                  full_name: cand.full_name,
-                                                  package_id: pkg.id,
-                                                })
-                                              }
-                                              className="p-1.5 rounded text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10"
-                                            >
-                                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                            </button>
-                                          </span>
-                                        </div>
-                                        {detailsOpen && (
-                                          <div id={detailsId} className="px-3 pb-3">
-                                            <ModuleProgressList modules={modules} />
-                                          </div>
-                                        )}
-                                      </li>
-                                    );
-                                  })}
+                                  {filteredCands.map((cand) => (
+                                    <HistoryCandidateRow
+                                      key={cand.id}
+                                      cand={cand}
+                                      packageId={pkg.id}
+                                      gridCols={gridCols}
+                                      showScore={showScore}
+                                      downloading={downloadingId === cand.id}
+                                      onDownloadReport={onDownloadReport}
+                                      onReset={setResetTarget}
+                                      onDelete={setDeleteTarget}
+                                    />
+                                  ))}
                                       </>
                                     );
                                   })()}

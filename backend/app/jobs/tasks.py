@@ -298,6 +298,20 @@ async def task_sweep_expired_assessments(ctx: dict[str, Any]) -> int:
     return await ensure_expired_assessments_finalized()
 
 
+async def task_sweep_closed_packages(ctx: dict[str, Any]) -> dict[str, int]:
+    """Evaluate partially completed candidates once a package deadline passes.
+
+    Args:
+        ctx: ARQ worker context; ``ctx["redis"]`` holds the per-deadline claim.
+
+    Returns:
+        Counts of packages swept, modules finalized, and refreshes queued.
+    """
+    from app.services.assessment_expiry import sweep_closed_packages
+
+    return await sweep_closed_packages(ctx["redis"])
+
+
 async def task_sweep_stale_sessions(ctx: dict[str, Any]) -> dict[str, int]:
     """Close candidate portal sessions that expired or went idle (90 min).
 
@@ -434,6 +448,7 @@ TASK_FUNCTIONS = (
     # Redis job arguments (P2-04).
     task_finalize_expired_assessment,
     task_sweep_expired_assessments,
+    task_sweep_closed_packages,
     task_sweep_stale_sessions,
     task_reconcile_unscored,
     func(task_purge_candidate_report_files, max_tries=PURGE_MAX_TRIES),

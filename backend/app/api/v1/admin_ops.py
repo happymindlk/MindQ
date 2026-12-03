@@ -23,6 +23,7 @@ from app.schemas.client_package import (
     AdminPackageOverviewRow,
     AdminPackageDetail,
     AdminPackageUpdateRequest,
+    CandidateModuleProgress,
     CompanyCreateRequest,
     CompanyCreateResponse,
     CompanyLogoResponse,
@@ -36,7 +37,7 @@ from app.schemas.client_package import (
 from app.services.package_completion import (
     build_module_progress,
     deadline_passed,
-    load_module_progress,
+    load_candidate_modules,
     report_eligible,
 )
 from app.services.client_package import (
@@ -284,23 +285,36 @@ async def invite_hr(
 
 
 _CANDIDATE_OVERVIEW_COLUMNS = """
-    id, corporate_id, package_id, full_name, email, access_code,
-    logged_in_at, created_at, package_title, total_assessments,
-    completed_assessments, technical_score, avg_score, evaluated,
-    completed_at
+    o.id, o.corporate_id, o.package_id, o.full_name, o.email, o.access_code,
+    o.logged_in_at, o.created_at, o.package_title, o.total_assessments,
+    o.completed_assessments, o.technical_score, o.avg_score, o.evaluated,
+    o.completed_at,
+    pk.close_time as package_close_time,
+    now() as db_now,
+    exists (
+        select 1
+          from public.candidate_progress p
+         where p.candidate_id = o.id
+           and p.status = 'IN_PROGRESS'
+           and p.expires_at > now()
+    ) as has_running_timer
 """
 
+# One round trip: overview + package deadline + running-timer flag. The
+# exists() probe hits the partial index on expires_at (status = IN_PROGRESS).
 _CANDIDATE_OVERVIEW_SQL = f"""
     select {_CANDIDATE_OVERVIEW_COLUMNS}
-      from public.candidate_overview
-     where (cast(:package_id as uuid) is null or package_id = cast(:package_id as uuid))
-     order by created_at desc
+      from public.candidate_overview o
+      join public.packages pk on pk.id = o.package_id
+     where (cast(:package_id as uuid) is null or o.package_id = cast(:package_id as uuid))
+     order by o.created_at desc
 """
 
 _SCORECARD_CANDIDATE_SQL = f"""
     select {_CANDIDATE_OVERVIEW_COLUMNS}
-      from public.candidate_overview
-     where id = cast(:candidate_id as uuid)
+      from public.candidate_overview o
+      join public.packages pk on pk.id = o.package_id
+     where o.id = cast(:candidate_id as uuid)
 """
 
 _SCORECARD_EVALUATION_SQL = """
@@ -330,31 +344,26 @@ _SCORECARD_PROGRESS_SQL = """
      where candidate_id = cast(:candidate_id as uuid)
 """
 
-_PACKAGE_CLOSE_TIME_SQL = """
-    select close_time from public.packages where id = cast(:package_id as uuid)
-"""
+_COMPLETION_HELPER_KEYS = ("package_close_time", "db_now", "has_running_timer")
 
 
-def _with_completion(
-    row: dict,
-    *,
-    close_time,
-    modules: list[dict],
-    running_timer: bool,
-) -> dict:
-    """Attach the deadline-aware status, report flag, and module progress.
+def _with_completion(row: dict, *, modules: list[dict] | None = None) -> dict:
+    """Attach the deadline-aware status and report flag to an overview row.
+
+    The row carries ``package_close_time``, ``db_now`` and
+    ``has_running_timer`` from ``_CANDIDATE_OVERVIEW_COLUMNS``; they are
+    consumed here and not returned.
 
     Args:
-        row: ``candidate_overview`` row as a dict.
-        close_time: Package ``close_time`` (None = no deadline).
-        modules: Per-module progress dicts (``CandidateModuleProgress`` shape).
-        running_timer: A timed attempt is still counting down.
+        row: Overview row as a dict.
+        modules: Optional per-module progress dicts (scorecard only).
 
     Returns:
         The row with ``pipeline_status``, ``deadline_passed``,
         ``report_available`` and ``assessments`` set.
     """
-    closed = deadline_passed(close_time)
+    out = {k: v for k, v in row.items() if k not in _COMPLETION_HELPER_KEYS}
+    closed = deadline_passed(row.get("package_close_time"), row.get("db_now"))
     completed = int(row.get("completed_assessments") or 0)
     status = pipeline_status(
         completed=completed,
@@ -362,14 +371,14 @@ def _with_completion(
         logged_in=bool(row.get("logged_in_at")),
         evaluated=bool(row.get("evaluated")),
         deadline_passed=closed,
-        has_running_timer=running_timer,
+        has_running_timer=bool(row.get("has_running_timer")),
     )
     return {
-        **row,
+        **out,
         "pipeline_status": status,
         "deadline_passed": closed,
         "report_available": report_eligible(status, completed),
-        "assessments": modules,
+        "assessments": modules or [],
     }
 
 
@@ -383,7 +392,10 @@ async def list_admin_candidates(
 
     The ops console has no PostgREST grant on ``candidate_progress`` (the
     view is ``security_invoker``), so this read runs server-side behind the
-    ops JWT instead of loosening RLS.
+    ops JWT instead of loosening RLS. A single query returns the overview,
+    package deadline and running-timer flag, so the deadline-aware status
+    (``Incomplete``) and ``report_available`` cost no extra round trips.
+    Per-module progress is lazy-loaded via ``/candidates/{id}/modules``.
 
     Args:
         package_id: Optional package filter.
@@ -398,30 +410,38 @@ async def list_admin_candidates(
             text(_CANDIDATE_OVERVIEW_SQL),
             {"package_id": str(package_id) if package_id else None},
         )
-        rows = [dict(row) for row in result.mappings().all()]
-        if package_id is None or not rows:
-            return rows
-        # Package-scoped (Assessment History): deadline-aware status plus
-        # per-module ``answered / total`` question counts.
-        close_time = (
-            await db.execute(text(_PACKAGE_CLOSE_TIME_SQL), {"package_id": str(package_id)})
-        ).scalar_one_or_none()
-        modules = await load_module_progress(
-            db,
-            [SimpleNamespace(id=r["id"], package_id=r["package_id"]) for r in rows],
-            {package_id: close_time},
-        )
     except ProgrammingError as exc:
         raise HTTPException(status_code=503, detail=schema_drift_detail(exc)) from exc
-    return [
-        _with_completion(
-            row,
-            close_time=close_time,
-            modules=[m.as_dict() for m in modules.for_candidate(row["id"])],
-            running_timer=modules.has_running_timer(row["id"]),
-        )
-        for row in rows
-    ]
+    return [_with_completion(dict(row)) for row in result.mappings().all()]
+
+
+@router.get(
+    "/candidates/{candidate_id}/modules",
+    response_model=list[CandidateModuleProgress],
+)
+async def list_admin_candidate_modules(
+    candidate_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _: HRUserContext = Depends(get_current_ops_user),
+):
+    """Per-module status and ``answered / total`` questions for one candidate.
+
+    One round trip (``load_candidate_modules``); loaded on demand when ops
+    expand "Details" in Assessment History.
+
+    Args:
+        candidate_id: Target candidate UUID.
+        db: Async database session.
+        _: Authenticated ops user.
+
+    Returns:
+        Modules in package order (empty for unknown candidates).
+    """
+    try:
+        modules = await load_candidate_modules(db, candidate_id)
+    except ProgrammingError as exc:
+        raise HTTPException(status_code=503, detail=schema_drift_detail(exc)) from exc
+    return [m.as_dict() for m in modules]
 
 
 @router.get("/candidates/{candidate_id}/scorecard", response_model=AdminCandidateScorecard)
@@ -467,29 +487,25 @@ async def get_admin_candidate_scorecard(
         progress = (
             await db.execute(text(_SCORECARD_PROGRESS_SQL), params)
         ).mappings().all()
-        close_time = (
-            await db.execute(
-                text(_PACKAGE_CLOSE_TIME_SQL),
-                {"package_id": str(candidate["package_id"])},
-            )
-        ).scalar_one_or_none()
     except ProgrammingError as exc:
         raise HTTPException(status_code=503, detail=schema_drift_detail(exc)) from exc
 
+    candidate_row = dict(candidate)
+    close_time = candidate_row.get("package_close_time")
     answered: dict[tuple, int] = {}
     for r in responses:
         if r.get("response") is not None:
-            key = (candidate["id"], r["assessment_id"])
+            key = (candidate_row["id"], r["assessment_id"])
             answered[key] = answered.get(key, 0) + 1
     progress_rows = [
-        SimpleNamespace(candidate_id=candidate["id"], **dict(p)) for p in progress
+        SimpleNamespace(candidate_id=candidate_row["id"], **dict(p)) for p in progress
     ]
     index = build_module_progress(
-        candidate_package={candidate["id"]: candidate["package_id"]},
+        candidate_package={candidate_row["id"]: candidate_row["package_id"]},
         assessments=[
             SimpleNamespace(
                 id=a["id"],
-                package_id=candidate["package_id"],
+                package_id=candidate_row["package_id"],
                 title=a.get("title"),
                 position=a.get("position"),
                 total_questions=len(a.get("questions") or []),
@@ -498,9 +514,10 @@ async def get_admin_candidate_scorecard(
         ],
         progress_rows=progress_rows,
         answered=answered,
-        close_times={candidate["package_id"]: close_time},
+        close_times={candidate_row["package_id"]: close_time},
+        now=candidate_row.get("db_now"),
     )
-    modules = index.for_candidate(candidate["id"])
+    modules = index.for_candidate(candidate_row["id"])
     module_by_id = {m.assessment_id: m for m in modules}
     progress_out = []
     for p in progress:
@@ -516,10 +533,7 @@ async def get_admin_candidate_scorecard(
 
     return {
         "candidate": _with_completion(
-            dict(candidate),
-            close_time=close_time,
-            modules=[m.as_dict() for m in modules],
-            running_timer=index.has_running_timer(candidate["id"]),
+            candidate_row, modules=[m.as_dict() for m in modules]
         ),
         "evaluation": dict(evaluation) if evaluation is not None else None,
         "assessments": [dict(row) for row in assessments],

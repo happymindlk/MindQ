@@ -17,16 +17,19 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from datetime import datetime, timezone
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import Assessment
+from app.models.candidate import Candidate
 from app.models.candidate_progress import CandidateProgress
 from app.models.candidate_response import CandidateResponse
+from app.models.package import Package
 
 CandidateCompletion = Literal["invited", "in_progress", "completed", "incomplete"]
 ModuleDisplayStatus = Literal["completed", "time_up", "in_progress", "not_started"]
@@ -252,6 +255,123 @@ def build_module_progress(
     return ModuleProgressIndex(modules=modules, running_timed=frozenset(running))
 
 
+def module_progress_stmt(
+    candidate_ids: Sequence[UUID],
+    *,
+    package_ids: Iterable[UUID] | None = None,
+    exclude_deleted: bool = False,
+):
+    """Single SELECT: one row per (candidate, package module).
+
+    Args:
+        candidate_ids: Candidates to load.
+        package_ids: Their packages; when None, resolved in SQL from
+            ``candidates.package_id`` (no extra round trip).
+        exclude_deleted: Skip soft-deleted candidates.
+
+    Returns:
+        The SQLAlchemy statement (see ``load_module_progress``).
+    """
+    package_filter = (
+        Assessment.package_id.in_(set(package_ids))
+        if package_ids is not None
+        else Assessment.package_id.in_(
+            select(Candidate.package_id).where(Candidate.id.in_(candidate_ids))
+        )
+    )
+    modules_cte = (
+        select(
+            Assessment.id.label("assessment_id"),
+            Assessment.package_id.label("package_id"),
+            Assessment.title.label("title"),
+            Assessment.position.label("position"),
+            func.coalesce(func.jsonb_array_length(Assessment.questions), 0).label(
+                "total_questions"
+            ),
+        )
+        .where(package_filter)
+        .cte("pkg_modules")
+        .prefix_with("MATERIALIZED")
+    )
+    answered_sq = (
+        select(
+            CandidateResponse.candidate_id.label("candidate_id"),
+            CandidateResponse.assessment_id.label("assessment_id"),
+            func.count(CandidateResponse.id).label("answered"),
+        )
+        .where(
+            CandidateResponse.candidate_id.in_(candidate_ids),
+            func.jsonb_typeof(CandidateResponse.response) != "null",
+        )
+        .group_by(CandidateResponse.candidate_id, CandidateResponse.assessment_id)
+        .subquery("answered")
+    )
+    stmt = (
+        select(
+            Candidate.id.label("candidate_id"),
+            modules_cte.c.assessment_id,
+            modules_cte.c.package_id,
+            modules_cte.c.title,
+            modules_cte.c.position,
+            modules_cte.c.total_questions,
+            CandidateProgress.status,
+            CandidateProgress.expires_at,
+            CandidateProgress.completed_at,
+            CandidateProgress.overtime,
+            func.coalesce(answered_sq.c.answered, 0).label("answered"),
+            Package.close_time,
+            func.now().label("db_now"),
+        )
+        .select_from(Candidate)
+        .join(modules_cte, modules_cte.c.package_id == Candidate.package_id)
+        .join(Package, Package.id == Candidate.package_id)
+        .outerjoin(
+            CandidateProgress,
+            and_(
+                CandidateProgress.candidate_id == Candidate.id,
+                CandidateProgress.assessment_id == modules_cte.c.assessment_id,
+            ),
+        )
+        .outerjoin(
+            answered_sq,
+            and_(
+                answered_sq.c.candidate_id == Candidate.id,
+                answered_sq.c.assessment_id == modules_cte.c.assessment_id,
+            ),
+        )
+        .where(Candidate.id.in_(candidate_ids))
+    )
+    if exclude_deleted:
+        stmt = stmt.where(Candidate.deleted_at.is_(None))
+    return stmt
+
+
+async def load_candidate_modules(
+    session: AsyncSession, candidate_id: UUID
+) -> list[ModuleProgress]:
+    """One candidate's module progress in a single round trip.
+
+    The package is resolved inside the query, so callers need no prior
+    candidate lookup (Assessment History "Details").
+
+    Args:
+        session: Async database session.
+        candidate_id: Candidate to load (soft-deleted rows are skipped).
+
+    Returns:
+        Modules in package order; empty for unknown / deleted candidates or
+        empty packages.
+    """
+    stmt = module_progress_stmt([candidate_id], exclude_deleted=True)
+    rows = (await session.execute(stmt)).all()
+    if not rows:
+        return []
+    index = fold_module_rows(
+        rows, candidate_package={candidate_id: rows[0].package_id}
+    )
+    return index.for_candidate(candidate_id)
+
+
 async def load_module_progress(
     session: AsyncSession,
     candidates: Sequence[Any],
@@ -260,15 +380,19 @@ async def load_module_progress(
 ) -> ModuleProgressIndex:
     """Load per-module status and ``answered / total`` question counts.
 
-    Question totals use ``jsonb_array_length`` so the question bank JSONB is
-    never shipped to Python. Answered counts are saved response rows
-    (unique per question) whose payload is not JSON ``null``.
+    One round trip. Question totals come from a ``MATERIALIZED`` CTE so
+    ``jsonb_array_length(questions)`` runs once per assessment (never once
+    per candidate x module) and the question-bank JSONB never leaves
+    Postgres. Answered counts are saved response rows (unique per question)
+    whose payload is not JSON ``null``. ``packages.close_time`` and the DB
+    clock ride along, so running-timer detection ignores app-node skew.
 
     Args:
         session: Async database session.
         candidates: Candidate rows (``id``, ``package_id``).
-        close_times: Package id → ``close_time`` for time-up detection.
-        now: Reference time for running-timer detection.
+        close_times: Optional package id -> ``close_time`` override; defaults
+            to the joined ``packages.close_time``.
+        now: Optional clock override; defaults to the database ``now()``.
 
     Returns:
         A ``ModuleProgressIndex`` keyed by candidate id.
@@ -276,56 +400,74 @@ async def load_module_progress(
     if not candidates:
         return ModuleProgressIndex()
     candidate_package = {c.id: c.package_id for c in candidates}
-    candidate_ids = list(candidate_package)
-    package_ids = set(candidate_package.values())
-
-    assessments = (
-        await session.execute(
-            select(
-                Assessment.id,
-                Assessment.package_id,
-                Assessment.title,
-                Assessment.position,
-                func.coalesce(func.jsonb_array_length(Assessment.questions), 0).label(
-                    "total_questions"
-                ),
-            ).where(Assessment.package_id.in_(package_ids))
-        )
-    ).all()
-    progress_rows = (
-        await session.execute(
-            select(
-                CandidateProgress.candidate_id,
-                CandidateProgress.assessment_id,
-                CandidateProgress.status,
-                CandidateProgress.expires_at,
-                CandidateProgress.completed_at,
-                CandidateProgress.overtime,
-            ).where(CandidateProgress.candidate_id.in_(candidate_ids))
-        )
-    ).all()
-    answered_rows = (
-        await session.execute(
-            select(
-                CandidateResponse.candidate_id,
-                CandidateResponse.assessment_id,
-                func.count(CandidateResponse.id),
-            )
-            .where(
-                CandidateResponse.candidate_id.in_(candidate_ids),
-                func.jsonb_typeof(CandidateResponse.response) != "null",
-            )
-            .group_by(CandidateResponse.candidate_id, CandidateResponse.assessment_id)
-        )
-    ).all()
-    answered = {(cid, aid): int(n or 0) for cid, aid, n in answered_rows}
-    return build_module_progress(
+    stmt = module_progress_stmt(
+        list(candidate_package), package_ids=set(candidate_package.values())
+    )
+    rows = (await session.execute(stmt)).all()
+    return fold_module_rows(
+        rows,
         candidate_package=candidate_package,
-        assessments=assessments,
-        progress_rows=progress_rows,
-        answered=answered,
         close_times=close_times,
         now=now,
+    )
+
+
+def fold_module_rows(
+    rows: Iterable[Any],
+    *,
+    candidate_package: dict[UUID, UUID],
+    close_times: dict[UUID, datetime | None] | None = None,
+    now: datetime | None = None,
+) -> ModuleProgressIndex:
+    """Turn flat ``(candidate, module)`` rows into a ``ModuleProgressIndex``.
+
+    Args:
+        rows: Rows shaped like ``load_module_progress``'s single query.
+        candidate_package: Candidate id -> package id.
+        close_times: Optional package deadline override.
+        now: Optional clock override (else the rows' ``db_now``).
+
+    Returns:
+        The assembled index.
+    """
+    assessments: dict[UUID, Any] = {}
+    progress_rows: list[Any] = []
+    answered: dict[tuple[UUID, UUID], int] = {}
+    closes: dict[UUID, datetime | None] = {}
+    db_now: datetime | None = None
+    for row in rows:
+        assessments.setdefault(
+            row.assessment_id,
+            SimpleNamespace(
+                id=row.assessment_id,
+                package_id=row.package_id,
+                title=row.title,
+                position=row.position,
+                total_questions=row.total_questions,
+            ),
+        )
+        if row.status is not None:
+            progress_rows.append(
+                SimpleNamespace(
+                    candidate_id=row.candidate_id,
+                    assessment_id=row.assessment_id,
+                    status=row.status,
+                    expires_at=row.expires_at,
+                    completed_at=row.completed_at,
+                    overtime=row.overtime,
+                )
+            )
+        if row.answered:
+            answered[(row.candidate_id, row.assessment_id)] = int(row.answered)
+        closes.setdefault(row.package_id, getattr(row, "close_time", None))
+        db_now = db_now or _aware(getattr(row, "db_now", None))
+    return build_module_progress(
+        candidate_package=candidate_package,
+        assessments=assessments.values(),
+        progress_rows=progress_rows,
+        answered=answered,
+        close_times=close_times if close_times is not None else closes,
+        now=now or db_now,
     )
 
 

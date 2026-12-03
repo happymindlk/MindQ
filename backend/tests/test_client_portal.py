@@ -368,9 +368,7 @@ async def test_get_client_dashboard_groups_and_scopes_by_tenant():
         _result(rows=[(cand_done, 82.5)]),
         _result(rows=[(cand_done, datetime.now(timezone.utc))]),
         _result(scalars=[]),
-        # Module progress: assessments, progress rows, answered counts.
-        _result(rows=[]),
-        _result(rows=[]),
+        # Module progress: one combined query.
         _result(rows=[]),
     ]
 
@@ -403,6 +401,26 @@ async def test_get_client_dashboard_groups_and_scopes_by_tenant():
     assert empty.total_invited == 0
     assert empty.close_time is None
     assert empty.candidates == []
+
+
+def _module_rows(cand_id, pkg_id, close_time, modules, progress, answered):
+    """Flatten fixtures into ``load_module_progress``'s single-query rows."""
+    by_id = {p.assessment_id: p for p in progress}
+    rows = []
+    for m in modules:
+        p = by_id.get(m.id)
+        rows.append(SimpleNamespace(
+            candidate_id=cand_id, assessment_id=m.id, package_id=pkg_id,
+            title=m.title, position=m.position, total_questions=m.total_questions,
+            status=p.status if p else None,
+            expires_at=p.expires_at if p else None,
+            completed_at=p.completed_at if p else None,
+            overtime=p.overtime if p else False,
+            answered=answered.get(m.id, 0),
+            close_time=close_time,
+            db_now=datetime.now(timezone.utc),
+        ))
+    return rows
 
 
 @pytest.mark.asyncio
@@ -443,9 +461,8 @@ async def test_get_client_dashboard_incomplete_after_deadline_has_report_and_mod
         _result(rows=[]),
         _result(rows=[]),
         _result(scalars=[]),
-        _result(rows=modules),
-        _result(rows=progress),
-        _result(rows=[(cand_id, m.id, 10) for m in modules[:4]] + [(cand_id, modules[4].id, 7)]),
+        _result(rows=_module_rows(cand_id, pkg_id, deadline, modules, progress,
+                                  {m.id: 10 for m in modules[:4]} | {modules[4].id: 7})),
     ]
 
     out = await ClientPackageService.get_client_dashboard(db, corp_id)

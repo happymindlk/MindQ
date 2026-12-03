@@ -10,7 +10,7 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
@@ -448,6 +448,19 @@ def _is_attempt_finalized(status: str) -> bool:
     return status in {COMPLETED_STATUS, TIMED_OUT_STATUS}
 
 
+def _utc(value: Any) -> datetime | None:
+    if not isinstance(value, datetime):
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+def _finished_at_timer_deadline(prog: CandidateProgress) -> bool:
+    """True when a timed attempt was finalized at (or after) its own deadline."""
+    expires_at = _utc(getattr(prog, "expires_at", None))
+    completed_at = _utc(getattr(prog, "completed_at", None))
+    return expires_at is not None and completed_at is not None and completed_at >= expires_at
+
+
 def _module_timed_out(prog: CandidateProgress | None, completeness: Mapping[str, Any] | None) -> bool:
     """Detect timer expiry / partial submission for report rendering.
 
@@ -464,6 +477,12 @@ def _module_timed_out(prog: CandidateProgress | None, completeness: Mapping[str,
         return True
     status = _progress_status(prog)
     if status == TIMED_OUT_STATUS:
+        return True
+    # The expiry sweep finalizes at exactly ``expires_at`` (server duration ==
+    # limit, so ``overtime`` stays False). That is still "Time up" — the same
+    # rule as ``package_completion.module_display_status`` — so the module
+    # keeps its row (0 / Incomplete when unscored) instead of silently dropping.
+    if status == COMPLETED_STATUS and _finished_at_timer_deadline(prog):
         return True
     if not isinstance(completeness, Mapping):
         return False
