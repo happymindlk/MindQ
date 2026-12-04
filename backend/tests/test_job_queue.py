@@ -420,9 +420,13 @@ def test_report_data_enqueues_refresh_with_refresh_job_id(monkeypatch):
         overtime=False,
     )
     results = [
-        _scalar(candidate),
-        _scalar(SimpleNamespace(id=package_id, target_role="Analyst", title="Pack")),
-        _scalar(SimpleNamespace(id=corp_id, name="Acme", logo_url=None)),
+        # Route loads candidate + package + corporate + snapshot in one row.
+        MagicMock(**{"one_or_none.return_value": (
+            candidate,
+            SimpleNamespace(id=package_id, target_role="Analyst", title="Pack"),
+            SimpleNamespace(id=corp_id, name="Acme", logo_url=None),
+            None,
+        )}),
         _scalars([assessment]),
         _scalars([progress]),
         _scalars([]),

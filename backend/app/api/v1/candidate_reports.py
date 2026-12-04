@@ -1,6 +1,9 @@
 """MindQ Report data for on-screen preview and client-side PDF export."""
 from __future__ import annotations
 
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -16,6 +19,7 @@ from app.models.assessment import Assessment
 from app.models.candidate import Candidate
 from app.models.candidate_evaluation import CandidateEvaluation
 from app.models.candidate_progress import CandidateProgress
+from app.models.candidate_report import CandidateReport
 from app.models.candidate_response import CandidateResponse
 from app.models.corporate import Corporate
 from app.models.package import Package
@@ -51,10 +55,71 @@ from app.services.report_synthesis import (
 )
 from app.services.scoring import _extract_answer
 from app.services.audit_log import log_report_accessed
-from app.services.report_snapshot import read_report_snapshot
+from app.services.report_snapshot import (
+    read_report_snapshot,
+    snapshot_from_row,
+    snapshot_is_stale,
+    upsert_report_snapshot,
+)
 from app.services.technical_eval import TechnicalEvalService
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
+
+#: Synthesis states whose live-assembled report is final enough to cache.
+_SNAPSHOT_FINAL_STATES = frozenset({"ok", "skipped", "held_for_review"})
+
+
+@dataclass(frozen=True)
+class ReportContext:
+    """Rows a report needs besides the candidate, loaded in one round trip.
+
+    Attributes:
+        package: Candidate's package, or None when it no longer exists.
+        corporate: Candidate's tenant, or None when it no longer exists.
+    """
+
+    package: Package | None
+    corporate: Corporate | None
+
+
+@dataclass(frozen=True)
+class PreloadedReport:
+    """Everything the report-data route loaded with the candidate.
+
+    Attributes:
+        context: Package and corporate rows for live assembly.
+        snapshot_row: ``candidate_reports`` row, or None when there is none.
+    """
+
+    context: ReportContext
+    snapshot_row: CandidateReport | None
+
+
+async def _load_report_context(db: AsyncSession, candidate: Candidate) -> ReportContext:
+    """Load the candidate's package and corporate in a single query.
+
+    Args:
+        db: Async database session.
+        candidate: Candidate being reported on.
+
+    Returns:
+        Package and corporate rows (either may be None).
+    """
+    row = (
+        await db.execute(
+            select(Package, Corporate)
+            .select_from(Candidate)
+            .outerjoin(Package, Package.id == Candidate.package_id)
+            .outerjoin(Corporate, Corporate.id == Candidate.corporate_id)
+            .where(Candidate.id == candidate.id)
+        )
+    ).one_or_none()
+    if row is None:
+        return ReportContext(package=None, corporate=None)
+    package, corporate = row
+    return ReportContext(package=package, corporate=corporate)
 
 _PSYCHOMETRIC_LEAK_KEYS = ("trait", "trait_key", "band", "bands", "psychometric", "likert_band", "weight")
 
@@ -202,16 +267,24 @@ async def get_candidate_report_data(
         The MindQ Report payload.
     """
     enforce_user_rate_limit(report_view_limiter, hr.user_id, "report_data")
-    candidate = (
+    # One round trip for the candidate and everything the report reads next:
+    # a stored snapshot is served without another query, and live assembly
+    # reuses the package and corporate rows.
+    row = (
         await db.execute(
-            select(Candidate).where(
+            select(Candidate, Package, Corporate, CandidateReport)
+            .outerjoin(Package, Package.id == Candidate.package_id)
+            .outerjoin(Corporate, Corporate.id == Candidate.corporate_id)
+            .outerjoin(CandidateReport, CandidateReport.candidate_id == Candidate.id)
+            .where(
                 Candidate.id == candidate_id,
                 Candidate.deleted_at.is_(None),
             )
         )
-    ).scalar_one_or_none()
-    if not candidate:
+    ).one_or_none()
+    if row is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
+    candidate, package, corporate, snapshot_row = row
 
     if not is_ops_role(hr.role) and candidate.corporate_id != hr.corporate_id:
         raise HTTPException(status_code=403, detail="Forbidden")
@@ -235,7 +308,14 @@ async def get_candidate_report_data(
                 },
             )
 
-    report = await build_technical_report_data(db, candidate)
+    report = await build_technical_report_data(
+        db,
+        candidate,
+        preloaded=PreloadedReport(
+            context=ReportContext(package=package, corporate=corporate),
+            snapshot_row=snapshot_row,
+        ),
+    )
     log_report_accessed(
         actor_id=hr.user_id,
         actor_role=hr.role,
@@ -421,6 +501,7 @@ async def build_technical_report_data(
     candidate: Candidate,
     *,
     queue_refresh: bool = True,
+    preloaded: PreloadedReport | None = None,
 ) -> MindQReportResponse:
     """Return a pre-computed report snapshot, or assemble one live.
 
@@ -432,15 +513,23 @@ async def build_technical_report_data(
         db: Async database session.
         candidate: Candidate row the caller is allowed to read.
         queue_refresh: When False, never enqueue synthesis refresh jobs.
+        preloaded: Snapshot, package and corporate rows the caller already
+            loaded with the candidate; skips those queries.
 
     Returns:
         The MindQ Report payload.
     """
-    snapshot = await read_report_snapshot(db, candidate.id)
+    if preloaded is not None:
+        snapshot = snapshot_from_row(preloaded.snapshot_row, candidate.id)
+    else:
+        snapshot = await read_report_snapshot(db, candidate.id)
     if snapshot is not None:
         return snapshot
     return await assemble_technical_report_data(
-        db, candidate, queue_refresh=queue_refresh
+        db,
+        candidate,
+        queue_refresh=queue_refresh,
+        context=preloaded.context if preloaded is not None else None,
     )
 
 
@@ -449,6 +538,7 @@ async def assemble_technical_report_data(
     candidate: Candidate,
     *,
     queue_refresh: bool = True,
+    context: ReportContext | None = None,
 ) -> MindQReportResponse:
     """Live-assemble the MindQ Report from progress, responses, and synthesis.
 
@@ -461,16 +551,17 @@ async def assemble_technical_report_data(
         db: Async database session.
         candidate: Candidate row the caller is allowed to read.
         queue_refresh: When False (PDF warmers), never enqueue new LLM work.
+        context: Package and corporate rows already loaded by the caller;
+            loaded here in one query when omitted.
 
     Returns:
         The MindQ Report payload.
     """
-    package = (
-        await db.execute(select(Package).where(Package.id == candidate.package_id))
-    ).scalar_one_or_none()
-    corporate = (
-        await db.execute(select(Corporate).where(Corporate.id == candidate.corporate_id))
-    ).scalar_one_or_none()
+    assembly_started_at = datetime.now(timezone.utc)
+    if context is None:
+        context = await _load_report_context(db, candidate)
+    package = context.package
+    corporate = context.corporate
     assessments = list(
         (
             await db.execute(
@@ -549,7 +640,7 @@ async def assemble_technical_report_data(
         if scores_released
         else sum(1 for o in outcomes if o.status in {"COMPLETED", "TIMED_OUT"})
     )
-    return MindQReportResponse(
+    report = MindQReportResponse(
         candidate_id=candidate.id,
         company_name=corporate.name if corporate else "",
         company_logo_url=_safe_logo_url(getattr(corporate, "logo_url", None) if corporate else None),
@@ -588,3 +679,56 @@ async def assemble_technical_report_data(
             else []
         ),
     )
+    if queue_refresh and not missing_open_evals:
+        await _persist_view_snapshot(
+            db, candidate, report, assembled_after=assembly_started_at
+        )
+    return report
+
+
+async def _persist_view_snapshot(
+    db: AsyncSession,
+    candidate: Candidate,
+    report: MindQReportResponse,
+    *,
+    assembled_after: datetime,
+) -> None:
+    """Cache a final live-assembled report so later views skip reassembly.
+
+    Without this only the background prewarmer wrote snapshots, so every view
+    (and every poll) before it ran, or after it failed, rebuilt the report
+    from scratch. Only final, fully scored payloads are stored: the same ones
+    ``read_report_snapshot`` would serve. Best-effort: a failed write is
+    logged and the view still returns the report.
+
+    Args:
+        db: Request session.
+        candidate: Candidate the report belongs to.
+        report: Live-assembled report.
+        assembled_after: When assembly started; a snapshot updated after this
+            (by the prewarmer) is newer and is left alone.
+    """
+    if report.synthesis_status not in _SNAPSHOT_FINAL_STATES:
+        return
+    if snapshot_is_stale(report):
+        return
+    candidate_id = candidate.id
+    try:
+        # A savepoint keeps a failed insert from poisoning the request
+        # session; a full rollback would expire ``candidate``, which callers
+        # still read afterwards (lazy loads are not allowed under asyncio).
+        async with db.begin_nested():
+            await upsert_report_snapshot(
+                db,
+                candidate,
+                report,
+                only_if_older_than=assembled_after,
+                commit=False,
+            )
+        await db.commit()
+    except Exception:
+        logger.warning(
+            "report_snapshot_view_write_failed candidate_id=%s",
+            candidate_id,
+            exc_info=True,
+        )

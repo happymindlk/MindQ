@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
@@ -364,10 +365,12 @@ async def test_get_client_dashboard_groups_and_scopes_by_tenant():
         _result(scalars=packages),
         _result(scalars=candidates),
         _result(rows=[(pkg_full, 2)]),
-        _result(rows=[(cand_done, 2)]),
-        _result(rows=[(cand_done, 82.5)]),
-        _result(rows=[(cand_done, datetime.now(timezone.utc))]),
-        _result(scalars=[]),
+        # Per-candidate aggregates: one grouped query
+        # (id, completed, technical avg, last completed_at, evaluated).
+        _result(rows=[
+            (cand_done, 2, 82.5, datetime.now(timezone.utc), False),
+            (cand_new, 0, None, None, False),
+        ]),
         # Module progress: one combined query.
         _result(rows=[]),
     ]
@@ -457,10 +460,7 @@ async def test_get_client_dashboard_incomplete_after_deadline_has_report_and_mod
             logged_in_at=start,
         )]),
         _result(rows=[(pkg_id, 7)]),
-        _result(rows=[(cand_id, 5)]),
-        _result(rows=[]),
-        _result(rows=[]),
-        _result(scalars=[]),
+        _result(rows=[(cand_id, 5, None, None, False)]),
         _result(rows=_module_rows(cand_id, pkg_id, deadline, modules, progress,
                                   {m.id: 10 for m in modules[:4]} | {modules[4].id: 7})),
     ]
@@ -501,3 +501,59 @@ async def test_get_client_dashboard_missing_corporate_raises():
     db.execute.return_value = _result(scalar=None)
     with pytest.raises(LookupError):
         await ClientPackageService.get_client_dashboard(db, uuid4())
+
+
+@pytest.mark.asyncio
+async def test_candidate_aggregates_uses_two_round_trips_without_eval_payload():
+    """Per-candidate metrics come from one grouped query; payload JSONB stays in Postgres."""
+    from sqlalchemy.dialects import postgresql
+
+    from app.services.client_package import _candidate_aggregates
+
+    pkg_id, done_id, idle_id, eval_id = uuid4(), uuid4(), uuid4(), uuid4()
+    finished = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    candidates = [
+        SimpleNamespace(id=cid, package_id=pkg_id) for cid in (done_id, idle_id, eval_id)
+    ]
+    db = AsyncMock()
+    db.execute.side_effect = [
+        _result(rows=[(pkg_id, 3)]),
+        _result(rows=[
+            (done_id, 3, Decimal("82.5"), finished, False),
+            (idle_id, 0, None, None, False),
+            (eval_id, 1, None, finished, True),
+        ]),
+    ]
+
+    agg = await _candidate_aggregates(db, candidates)
+
+    assert db.execute.await_count == 2
+    assert agg.assessment_counts == {pkg_id: 3}
+    assert agg.completed == {done_id: 3, eval_id: 1}
+    assert agg.avg_score == {done_id: 82.5}
+    assert agg.completed_at == {done_id: finished, eval_id: finished}
+    assert agg.evaluated == frozenset({eval_id})
+
+    sql = str(
+        db.execute.await_args_list[1].args[0].compile(dialect=postgresql.dialect())
+    ).lower()
+    assert "candidate_evaluations.payload," not in sql
+    assert "select candidate_evaluations.id" not in sql
+    assert "filter (where" in sql
+    assert "exists (select" in sql
+    assert "group by candidates.id" in sql
+
+
+@pytest.mark.asyncio
+async def test_candidate_aggregates_without_candidates_skips_progress_query():
+    from app.services.client_package import _candidate_aggregates
+
+    pkg_id = uuid4()
+    db = AsyncMock()
+    db.execute.side_effect = [_result(rows=[(pkg_id, 2)])]
+
+    agg = await _candidate_aggregates(db, [], [pkg_id])
+
+    assert db.execute.await_count == 1
+    assert agg.assessment_counts == {pkg_id: 2}
+    assert agg.completed == {}

@@ -10,8 +10,10 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, literal_column, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import aggregate_order_by
+from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import Assessment
@@ -58,7 +60,7 @@ from app.schemas.question_payload import (
     DEFAULT_CONFIDENTIALITY_NOTICE_TEXT,
     DEFAULT_TOP_DISCLAIMER_TEXT,
 )
-from app.services.jd_scoring import evaluation_is_ok
+from app.services.jd_scoring import EVAL_STATUS_OK, evaluation_is_ok
 from app.services.package_completion import (
     candidate_completion,
     deadline_passed,
@@ -518,7 +520,7 @@ def client_status(
 
 @dataclass(frozen=True)
 class CandidateAggregates:
-    """Batched per-candidate progress metrics (one query per metric, no N+1)."""
+    """Batched per-candidate progress metrics (two queries total, no N+1)."""
 
     assessment_counts: dict[UUID, int] = dc_field(default_factory=dict)
     completed: dict[UUID, int] = dc_field(default_factory=dict)
@@ -570,71 +572,62 @@ async def _candidate_aggregates(
     if not candidates:
         return CandidateAggregates(assessment_counts=assessment_counts)
 
-    candidate_ids = [c.id for c in candidates]
-    completed = {
-        cid: int(n)
-        for cid, n in (
-            await session.execute(
-                select(CandidateProgress.candidate_id, func.count(CandidateProgress.id))
-                .where(
-                    CandidateProgress.candidate_id.in_(candidate_ids),
-                    CandidateProgress.status == "COMPLETED",
-                )
-                .group_by(CandidateProgress.candidate_id)
-            )
-        ).all()
-    }
-
-    avg_score = {
-        cid: float(avg) if avg is not None else None
-        for cid, avg in (
-            await session.execute(
-                select(
-                    CandidateProgress.candidate_id,
-                    func.round(func.avg(CandidateProgress.score), 1),
-                )
-                .join(Assessment, Assessment.id == CandidateProgress.assessment_id)
-                .where(
-                    CandidateProgress.candidate_id.in_(candidate_ids),
-                    CandidateProgress.score.is_not(None),
-                    func.coalesce(Assessment.module_kind, TECHNICAL) == TECHNICAL,
-                )
-                .group_by(CandidateProgress.candidate_id)
-            )
-        ).all()
-    }
-
-    completed_at = {
-        cid: ts
-        for cid, ts in (
-            await session.execute(
-                select(
-                    CandidateProgress.candidate_id,
-                    func.max(CandidateProgress.completed_at),
-                )
-                .where(
-                    CandidateProgress.candidate_id.in_(candidate_ids),
-                    CandidateProgress.status == "COMPLETED",
-                )
-                .group_by(CandidateProgress.candidate_id)
-            )
-        ).all()
-    }
-
-    evals = (
-        await session.execute(
-            select(CandidateEvaluation).where(
-                CandidateEvaluation.candidate_id.in_(candidate_ids)
-            )
+    # One grouped round trip for every per-candidate metric. Driven from
+    # ``candidates`` so each id yields a row. The evaluation check mirrors
+    # ``evaluation_is_ok`` in SQL, so narrative payloads never leave Postgres.
+    completed_filter = CandidateProgress.status == "COMPLETED"
+    technical_filter = and_(
+        Assessment.id.is_not(None),
+        CandidateProgress.score.is_not(None),
+        func.coalesce(Assessment.module_kind, TECHNICAL) == TECHNICAL,
+    )
+    evaluated_ok = (
+        select(CandidateEvaluation.candidate_id)
+        .where(
+            CandidateEvaluation.candidate_id == Candidate.id,
+            func.coalesce(CandidateEvaluation.status, EVAL_STATUS_OK) == EVAL_STATUS_OK,
+            func.jsonb_typeof(CandidateEvaluation.payload) == "object",
+            CandidateEvaluation.payload != literal_column("'{}'::jsonb"),
         )
-    ).scalars().all()
+        .exists()
+    )
+    rows = (
+        await session.execute(
+            select(
+                Candidate.id,
+                func.count(CandidateProgress.id).filter(completed_filter),
+                func.round(func.avg(CandidateProgress.score).filter(technical_filter), 1),
+                func.max(CandidateProgress.completed_at).filter(completed_filter),
+                evaluated_ok,
+            )
+            .select_from(Candidate)
+            .outerjoin(CandidateProgress, CandidateProgress.candidate_id == Candidate.id)
+            .outerjoin(Assessment, Assessment.id == CandidateProgress.assessment_id)
+            .where(Candidate.id.in_([c.id for c in candidates]))
+            .group_by(Candidate.id)
+        )
+    ).all()
+
+    completed: dict[UUID, int] = {}
+    avg_score: dict[UUID, float | None] = {}
+    completed_at: dict[UUID, datetime | None] = {}
+    evaluated: set[UUID] = set()
+    for cid, done, avg, last_done, is_evaluated in rows:
+        if done:
+            completed[cid] = int(done)
+        if avg is not None:
+            avg_score[cid] = float(avg)
+        if last_done is not None:
+            completed_at[cid] = last_done
+        if is_evaluated:
+            evaluated.add(cid)
 
     return CandidateAggregates(
         assessment_counts=assessment_counts,
         completed=completed,
         avg_score=avg_score,
         completed_at=completed_at,
-        evaluated=frozenset(e.candidate_id for e in evals if evaluation_is_ok(e)),
+        evaluated=frozenset(evaluated),
     )
 
 
@@ -654,29 +647,33 @@ class ClientPackageService:
         Returns:
             Catalog rows sorted by kind then position.
         """
-        result = await session.execute(
+        # Pick the newest version per lineage in SQL so superseded versions'
+        # question banks never leave the database.
+        lineage = func.coalesce(GlobalModule.lineage_id, GlobalModule.id)
+        newest = (
             select(GlobalModule)
             .where(
                 GlobalModule.is_active.is_(True),
                 GlobalModule.status == "published",
             )
-            .order_by(GlobalModule.module_kind, GlobalModule.position, GlobalModule.title)
+            .distinct(lineage)
+            .order_by(
+                lineage,
+                func.coalesce(GlobalModule.version, 1).desc(),
+                GlobalModule.module_kind,
+                GlobalModule.position,
+                GlobalModule.title,
+            )
+            .subquery()
+        )
+        module = aliased(GlobalModule, newest)
+        result = await session.execute(
+            select(module).order_by(module.module_kind, module.position, module.title)
         )
         rows = result.scalars().all()
-        latest: dict[UUID, GlobalModule] = {}
-        for row in rows:
-            lineage = getattr(row, "lineage_id", None) or row.id
-            current = latest.get(lineage)
-            if current is None or int(getattr(row, "version", 1) or 1) > int(
-                getattr(current, "version", 1) or 1
-            ):
-                latest[lineage] = row
-        keep = {id(r) for r in latest.values()}
 
         out: list[GlobalModuleResponse] = []
         for row in rows:
-            if id(row) not in keep:
-                continue
             questions = row.questions if isinstance(row.questions, list) else []
             facets = {
                 str(q.get("facet") or q.get("evaluated_competency") or "").strip()
@@ -714,7 +711,9 @@ class ClientPackageService:
                     facet_count=len(facets),
                     position=row.position,
                     is_active=row.is_active,
-                    questions=copy.deepcopy(questions),
+                    # Validation copies the list and each dict; the rows are
+                    # read-only here, so no deep copy is needed.
+                    questions=questions,
                 )
             )
         return out
@@ -815,12 +814,34 @@ class ClientPackageService:
         Raises:
             LookupError: Package does not exist.
         """
-        package = (
-            await session.execute(select(Package).where(Package.id == package_id))
-        ).scalar_one_or_none()
-        if not package:
+        # Package plus its ordered module ids in one statement.
+        module_ids_subq = (
+            select(
+                func.array_agg(
+                    aggregate_order_by(
+                        PackageModule.global_module_id, PackageModule.position
+                    )
+                )
+            )
+            .where(PackageModule.package_id == Package.id)
+            .scalar_subquery()
+        )
+        row = (
+            await session.execute(
+                select(Package, module_ids_subq).where(Package.id == package_id)
+            )
+        ).one_or_none()
+        if row is None:
             raise LookupError("Package not found")
-        module_ids, custom_rows = await ClientPackageService._load_cart(session, package_id)
+        package, module_ids = row
+        module_ids = list(module_ids or [])
+        custom_rows = (
+            await session.execute(
+                select(CustomTechnicalQuestion)
+                .where(CustomTechnicalQuestion.package_id == package_id)
+                .order_by(CustomTechnicalQuestion.position)
+            )
+        ).scalars().all()
         published = package.status == "published"
         return _draft_response(package, module_ids, custom_rows, published=published)
 
@@ -1047,20 +1068,23 @@ class ClientPackageService:
         Raises:
             LookupError: Package does not exist.
         """
-        package = (
-            await session.execute(select(Package).where(Package.id == package_id))
-        ).scalar_one_or_none()
-        if not package:
-            raise LookupError("Package not found")
-
-        join_rows = (
+        # Package and its module links in one statement: one row per link, or a
+        # single row with NULL link columns when the package has no modules.
+        rows = (
             await session.execute(
-                select(PackageModule, GlobalModule)
-                .join(GlobalModule, GlobalModule.id == PackageModule.global_module_id)
-                .where(PackageModule.package_id == package_id)
+                select(Package, PackageModule, GlobalModule)
+                .outerjoin(PackageModule, PackageModule.package_id == Package.id)
+                .outerjoin(GlobalModule, GlobalModule.id == PackageModule.global_module_id)
+                .where(Package.id == package_id)
                 .order_by(PackageModule.position)
             )
         ).all()
+        if not rows:
+            raise LookupError("Package not found")
+        package = rows[0][0]
+        join_rows = [
+            (link, catalog) for _pkg, link, catalog in rows if link is not None and catalog is not None
+        ]
         custom_rows = (
             await session.execute(
                 select(CustomTechnicalQuestion)

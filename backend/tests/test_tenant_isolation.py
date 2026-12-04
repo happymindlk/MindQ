@@ -415,7 +415,9 @@ def test_client_own_candidate_report_uses_own_storage_prefix(tenant_a):
 
 def test_hr_report_data_403_for_other_tenant(tenant_a, tenant_b):
     db = AsyncMock()
-    db.execute.return_value = _scalar(tenant_b.candidate)
+    row = MagicMock()
+    row.one_or_none.return_value = (tenant_b.candidate, None, None, None)
+    db.execute.return_value = row
     build = AsyncMock()
     with patch("app.api.v1.candidate_reports.build_technical_report_data", new=build):
         res = _hr_app(

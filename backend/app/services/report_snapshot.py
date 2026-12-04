@@ -40,6 +40,25 @@ async def read_report_snapshot(
             select(CandidateReport).where(CandidateReport.candidate_id == candidate_id)
         )
     ).scalar_one_or_none()
+    return snapshot_from_row(row, candidate_id)
+
+
+def snapshot_from_row(
+    row: CandidateReport | None, candidate_id: UUID
+) -> MindQReportResponse | None:
+    """Parse an already-loaded ``candidate_reports`` row into a servable report.
+
+    Lets callers that fetched the row in a wider query (the report-data route
+    loads it with the candidate) skip a second round trip.
+
+    Args:
+        row: Snapshot row, or None when the candidate has none.
+        candidate_id: Candidate the row belongs to (for logging).
+
+    Returns:
+        Parsed ``MindQReportResponse``, or ``None`` when missing / incomplete
+        / stale, so the caller assembles the report live.
+    """
     if row is None:
         return None
     # Guard against non-CandidateReport rows (e.g. mocked execute side-effects)
@@ -91,6 +110,8 @@ async def upsert_report_snapshot(
     report: MindQReportResponse,
     *,
     pdf_cache_key: str | None = None,
+    only_if_older_than: datetime | None = None,
+    commit: bool = True,
 ) -> None:
     """Write (or refresh) the pre-computed report JSON for a candidate.
 
@@ -99,6 +120,12 @@ async def upsert_report_snapshot(
         candidate: Candidate the report belongs to.
         report: Fully assembled MindQ Report payload.
         pdf_cache_key: Optional content-addressed PDF storage key.
+        only_if_older_than: When set, an existing row is only overwritten if
+            it was last updated before this time. View-path writes pass the
+            moment assembly started so they never clobber a newer snapshot
+            the background prewarmer wrote meanwhile.
+        commit: When False, leave the transaction open for the caller (used
+            inside a savepoint on the request path).
     """
     if report.synthesis_status == "generating":
         # Do not persist a half-built narrative that would churn on every view.
@@ -128,10 +155,16 @@ async def upsert_report_snapshot(
                 "corporate_id": candidate.corporate_id,
                 "updated_at": now,
             },
+            where=(
+                CandidateReport.updated_at < only_if_older_than
+                if only_if_older_than is not None
+                else None
+            ),
         )
     )
     await session.execute(stmt)
-    await session.commit()
+    if commit:
+        await session.commit()
     logger.info(
         "report_snapshot_upserted candidate_id=%s synthesis_status=%s",
         candidate.id,
