@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, literal_column, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,7 +58,7 @@ from app.schemas.question_payload import (
     DEFAULT_CONFIDENTIALITY_NOTICE_TEXT,
     DEFAULT_TOP_DISCLAIMER_TEXT,
 )
-from app.services.jd_scoring import evaluation_is_ok
+from app.services.jd_scoring import EVAL_STATUS_OK, evaluation_is_ok
 from app.services.package_completion import (
     candidate_completion,
     deadline_passed,
@@ -518,7 +518,7 @@ def client_status(
 
 @dataclass(frozen=True)
 class CandidateAggregates:
-    """Batched per-candidate progress metrics (one query per metric, no N+1)."""
+    """Batched per-candidate progress metrics (two queries total, no N+1)."""
 
     assessment_counts: dict[UUID, int] = dc_field(default_factory=dict)
     completed: dict[UUID, int] = dc_field(default_factory=dict)
@@ -570,71 +570,62 @@ async def _candidate_aggregates(
     if not candidates:
         return CandidateAggregates(assessment_counts=assessment_counts)
 
-    candidate_ids = [c.id for c in candidates]
-    completed = {
-        cid: int(n)
-        for cid, n in (
-            await session.execute(
-                select(CandidateProgress.candidate_id, func.count(CandidateProgress.id))
-                .where(
-                    CandidateProgress.candidate_id.in_(candidate_ids),
-                    CandidateProgress.status == "COMPLETED",
-                )
-                .group_by(CandidateProgress.candidate_id)
-            )
-        ).all()
-    }
-
-    avg_score = {
-        cid: float(avg) if avg is not None else None
-        for cid, avg in (
-            await session.execute(
-                select(
-                    CandidateProgress.candidate_id,
-                    func.round(func.avg(CandidateProgress.score), 1),
-                )
-                .join(Assessment, Assessment.id == CandidateProgress.assessment_id)
-                .where(
-                    CandidateProgress.candidate_id.in_(candidate_ids),
-                    CandidateProgress.score.is_not(None),
-                    func.coalesce(Assessment.module_kind, TECHNICAL) == TECHNICAL,
-                )
-                .group_by(CandidateProgress.candidate_id)
-            )
-        ).all()
-    }
-
-    completed_at = {
-        cid: ts
-        for cid, ts in (
-            await session.execute(
-                select(
-                    CandidateProgress.candidate_id,
-                    func.max(CandidateProgress.completed_at),
-                )
-                .where(
-                    CandidateProgress.candidate_id.in_(candidate_ids),
-                    CandidateProgress.status == "COMPLETED",
-                )
-                .group_by(CandidateProgress.candidate_id)
-            )
-        ).all()
-    }
-
-    evals = (
-        await session.execute(
-            select(CandidateEvaluation).where(
-                CandidateEvaluation.candidate_id.in_(candidate_ids)
-            )
+    # One grouped round trip for every per-candidate metric. Driven from
+    # ``candidates`` so each id yields a row. The evaluation check mirrors
+    # ``evaluation_is_ok`` in SQL, so narrative payloads never leave Postgres.
+    completed_filter = CandidateProgress.status == "COMPLETED"
+    technical_filter = and_(
+        Assessment.id.is_not(None),
+        CandidateProgress.score.is_not(None),
+        func.coalesce(Assessment.module_kind, TECHNICAL) == TECHNICAL,
+    )
+    evaluated_ok = (
+        select(CandidateEvaluation.candidate_id)
+        .where(
+            CandidateEvaluation.candidate_id == Candidate.id,
+            func.coalesce(CandidateEvaluation.status, EVAL_STATUS_OK) == EVAL_STATUS_OK,
+            func.jsonb_typeof(CandidateEvaluation.payload) == "object",
+            CandidateEvaluation.payload != literal_column("'{}'::jsonb"),
         )
-    ).scalars().all()
+        .exists()
+    )
+    rows = (
+        await session.execute(
+            select(
+                Candidate.id,
+                func.count(CandidateProgress.id).filter(completed_filter),
+                func.round(func.avg(CandidateProgress.score).filter(technical_filter), 1),
+                func.max(CandidateProgress.completed_at).filter(completed_filter),
+                evaluated_ok,
+            )
+            .select_from(Candidate)
+            .outerjoin(CandidateProgress, CandidateProgress.candidate_id == Candidate.id)
+            .outerjoin(Assessment, Assessment.id == CandidateProgress.assessment_id)
+            .where(Candidate.id.in_([c.id for c in candidates]))
+            .group_by(Candidate.id)
+        )
+    ).all()
+
+    completed: dict[UUID, int] = {}
+    avg_score: dict[UUID, float | None] = {}
+    completed_at: dict[UUID, datetime | None] = {}
+    evaluated: set[UUID] = set()
+    for cid, done, avg, last_done, is_evaluated in rows:
+        if done:
+            completed[cid] = int(done)
+        if avg is not None:
+            avg_score[cid] = float(avg)
+        if last_done is not None:
+            completed_at[cid] = last_done
+        if is_evaluated:
+            evaluated.add(cid)
 
     return CandidateAggregates(
         assessment_counts=assessment_counts,
         completed=completed,
         avg_score=avg_score,
         completed_at=completed_at,
-        evaluated=frozenset(e.candidate_id for e in evals if evaluation_is_ok(e)),
+        evaluated=frozenset(evaluated),
     )
 
 
