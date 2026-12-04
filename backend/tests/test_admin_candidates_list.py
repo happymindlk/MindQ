@@ -266,67 +266,139 @@ def _result(rows):
     return result
 
 
-def test_scorecard_returns_all_sections():
+def _scorecard_row(candidate, *, evaluation=None, assessments=(), responses=(), progress=()):
+    """One ``_SCORECARD_SQL`` row: overview columns plus jsonb child arrays."""
+    return {
+        **candidate,
+        "evaluation_found": evaluation is not None,
+        "evaluation_payload": (evaluation or {}).get("payload"),
+        "evaluation_status": (evaluation or {}).get("status"),
+        "evaluation_generated_at": (evaluation or {}).get("generated_at"),
+        "scorecard_assessments": list(assessments),
+        "scorecard_responses": list(responses),
+        "scorecard_progress": list(progress),
+    }
+
+
+def test_scorecard_returns_all_sections_in_one_query():
     package_id = uuid4()
     candidate = _row(package_id)
     assessment_id = uuid4()
     session = AsyncMock()
+    # Child rows arrive as decoded jsonb: uuids and timestamps are strings.
     session.execute = AsyncMock(
-        side_effect=[
-            _result([candidate]),
-            _result([{
-                "payload": {"summary": "ok"},
-                "status": "ok",
-                "generated_at": datetime(2026, 11, 2, tzinfo=timezone.utc),
-            }]),
-            _result([{"id": assessment_id, "title": "Logic", "position": 0, "questions": [{"id": "q1"}]}]),
-            _result([{"assessment_id": assessment_id, "question_id": "q1", "response": {"value": "a"}}]),
-            _result([{
-                "assessment_id": assessment_id,
-                "status": "COMPLETED",
-                "score": Decimal("80.00"),
-                "completed_at": None,
-                "expires_at": None,
-                "overtime": False,
-            }]),
-        ]
+        return_value=_result([
+            _scorecard_row(
+                candidate,
+                evaluation={
+                    "payload": {"summary": "ok"},
+                    "status": "ok",
+                    "generated_at": datetime(2026, 11, 2, tzinfo=timezone.utc),
+                },
+                assessments=[{
+                    "id": str(assessment_id),
+                    "title": "Logic",
+                    "position": 0,
+                    "questions": [{"id": "q1"}],
+                }],
+                responses=[{
+                    "assessment_id": str(assessment_id),
+                    "question_id": "q1",
+                    "response": {"value": "a"},
+                }],
+                progress=[{
+                    "assessment_id": str(assessment_id),
+                    "status": "COMPLETED",
+                    "score": 80.0,
+                    "completed_at": "2026-11-01T09:30:00.123+00:00",
+                    "expires_at": None,
+                    "overtime": False,
+                }],
+            )
+        ])
     )
 
     res = _client(session).get(f"/admin/candidates/{candidate['id']}/scorecard")
 
     assert res.status_code == 200
     body = res.json()
+    assert session.execute.await_count == 1
+    sql = str(session.execute.await_args.args[0])
+    assert "a.package_id = o.package_id" in sql
+    assert "left join lateral" in sql
+    assert session.execute.await_args.args[1] == {"candidate_id": str(candidate["id"])}
     assert body["candidate"]["id"] == str(candidate["id"])
+    assert not any(k.startswith(("evaluation_", "scorecard_")) for k in body["candidate"])
     assert body["evaluation"]["payload"] == {"summary": "ok"}
+    assert body["assessments"][0]["id"] == str(assessment_id)
     assert body["assessments"][0]["questions"] == [{"id": "q1"}]
     assert body["responses"][0]["response"] == {"value": "a"}
     assert body["progress"][0]["score"] == 80.0
+    assert body["progress"][0]["completed_at"].startswith("2026-11-01T09:30:00.123")
     assert body["progress"][0]["display_status"] == "completed"
     assert body["progress"][0]["answered_questions"] == 1
     assert body["progress"][0]["total_questions"] == 1
     assert "expires_at" not in body["progress"][0]
-    # Assessments are looked up by the candidate's package.
-    assert session.execute.await_args_list[2].args[1] == {"package_id": str(package_id)}
+
+
+def test_scorecard_running_timer_uses_parsed_expiry():
+    candidate = _row(uuid4())
+    assessment_id = uuid4()
+    session = AsyncMock()
+    session.execute = AsyncMock(
+        return_value=_result([
+            _scorecard_row(
+                candidate,
+                assessments=[{"id": str(assessment_id), "title": "SQL", "position": 0,
+                              "questions": [{"id": "q1"}, {"id": "q2"}]}],
+                progress=[{
+                    "assessment_id": str(assessment_id),
+                    "status": "IN_PROGRESS",
+                    "score": None,
+                    "completed_at": None,
+                    "expires_at": "2999-01-01T00:00:00+00:00",
+                    "overtime": False,
+                }],
+            )
+        ])
+    )
+
+    res = _client(session).get(f"/admin/candidates/{candidate['id']}/scorecard")
+
+    assert res.status_code == 200
+    progress = res.json()["progress"][0]
+    assert progress["display_status"] == "in_progress"
+    assert (progress["answered_questions"], progress["total_questions"]) == (0, 2)
 
 
 def test_scorecard_without_evaluation_returns_null():
     candidate = _row(uuid4())
     session = AsyncMock()
-    session.execute = AsyncMock(
-        side_effect=[
-            _result([candidate]),
-            _result([]),
-            _result([]),
-            _result([]),
-            _result([]),
-        ]
-    )
+    session.execute = AsyncMock(return_value=_result([_scorecard_row(candidate)]))
 
     res = _client(session).get(f"/admin/candidates/{candidate['id']}/scorecard")
 
     assert res.status_code == 200
     assert res.json()["evaluation"] is None
     assert res.json()["progress"] == []
+    assert res.json()["assessments"] == []
+
+
+def test_scorecard_evaluation_with_null_payload_is_kept():
+    candidate = _row(uuid4())
+    session = AsyncMock()
+    session.execute = AsyncMock(
+        return_value=_result([
+            _scorecard_row(candidate, evaluation={"payload": None, "status": "failed"})
+        ])
+    )
+
+    res = _client(session).get(f"/admin/candidates/{candidate['id']}/scorecard")
+
+    assert res.status_code == 200
+    assert res.json()["evaluation"] == {
+        "payload": None, "status": "failed", "generated_at": None,
+    }
 
 
 def test_scorecard_unknown_candidate_is_404():

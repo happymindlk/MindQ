@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import and_, delete, func, literal_column, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -813,12 +814,34 @@ class ClientPackageService:
         Raises:
             LookupError: Package does not exist.
         """
-        package = (
-            await session.execute(select(Package).where(Package.id == package_id))
-        ).scalar_one_or_none()
-        if not package:
+        # Package plus its ordered module ids in one statement.
+        module_ids_subq = (
+            select(
+                func.array_agg(
+                    aggregate_order_by(
+                        PackageModule.global_module_id, PackageModule.position
+                    )
+                )
+            )
+            .where(PackageModule.package_id == Package.id)
+            .scalar_subquery()
+        )
+        row = (
+            await session.execute(
+                select(Package, module_ids_subq).where(Package.id == package_id)
+            )
+        ).one_or_none()
+        if row is None:
             raise LookupError("Package not found")
-        module_ids, custom_rows = await ClientPackageService._load_cart(session, package_id)
+        package, module_ids = row
+        module_ids = list(module_ids or [])
+        custom_rows = (
+            await session.execute(
+                select(CustomTechnicalQuestion)
+                .where(CustomTechnicalQuestion.package_id == package_id)
+                .order_by(CustomTechnicalQuestion.position)
+            )
+        ).scalars().all()
         published = package.status == "published"
         return _draft_response(package, module_ids, custom_rows, published=published)
 
@@ -1045,20 +1068,23 @@ class ClientPackageService:
         Raises:
             LookupError: Package does not exist.
         """
-        package = (
-            await session.execute(select(Package).where(Package.id == package_id))
-        ).scalar_one_or_none()
-        if not package:
-            raise LookupError("Package not found")
-
-        join_rows = (
+        # Package and its module links in one statement: one row per link, or a
+        # single row with NULL link columns when the package has no modules.
+        rows = (
             await session.execute(
-                select(PackageModule, GlobalModule)
-                .join(GlobalModule, GlobalModule.id == PackageModule.global_module_id)
-                .where(PackageModule.package_id == package_id)
+                select(Package, PackageModule, GlobalModule)
+                .outerjoin(PackageModule, PackageModule.package_id == Package.id)
+                .outerjoin(GlobalModule, GlobalModule.id == PackageModule.global_module_id)
+                .where(Package.id == package_id)
                 .order_by(PackageModule.position)
             )
         ).all()
+        if not rows:
+            raise LookupError("Package not found")
+        package = rows[0][0]
+        join_rows = [
+            (link, catalog) for _pkg, link, catalog in rows if link is not None and catalog is not None
+        ]
         custom_rows = (
             await session.execute(
                 select(CustomTechnicalQuestion)

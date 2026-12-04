@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -316,39 +317,80 @@ UNFILTERED_CANDIDATES_DEFAULT_LIMIT = 500
 #: Upper bound for any explicit ``limit`` on ``GET /admin/candidates``.
 CANDIDATES_MAX_LIMIT = 2000
 
-_SCORECARD_CANDIDATE_SQL = f"""
-    select {_CANDIDATE_OVERVIEW_COLUMNS}
+# One round trip for the whole scorecard. The candidate's package scopes the
+# assessments; child rows come back as jsonb arrays (decoded by the driver).
+# ``evaluation_found`` tells "no evaluation" apart from a row with a NULL payload.
+_SCORECARD_SQL = f"""
+    select {_CANDIDATE_OVERVIEW_COLUMNS},
+           ev.found as evaluation_found,
+           ev.payload as evaluation_payload,
+           ev.status as evaluation_status,
+           ev.generated_at as evaluation_generated_at,
+           coalesce((
+               select jsonb_agg(jsonb_build_object(
+                          'id', a.id, 'title', a.title,
+                          'position', a.position, 'questions', a.questions
+                      ) order by a.position)
+                 from public.assessments a
+                where a.package_id = o.package_id
+           ), '[]'::jsonb) as scorecard_assessments,
+           coalesce((
+               select jsonb_agg(jsonb_build_object(
+                          'assessment_id', r.assessment_id,
+                          'question_id', r.question_id,
+                          'response', r.response
+                      ))
+                 from public.candidate_responses r
+                where r.candidate_id = o.id
+           ), '[]'::jsonb) as scorecard_responses,
+           coalesce((
+               select jsonb_agg(jsonb_build_object(
+                          'assessment_id', p.assessment_id, 'status', p.status,
+                          'score', p.score, 'completed_at', p.completed_at,
+                          'expires_at', p.expires_at, 'overtime', p.overtime
+                      ))
+                 from public.candidate_progress p
+                where p.candidate_id = o.id
+           ), '[]'::jsonb) as scorecard_progress
       from public.candidate_overview o
       join public.packages pk on pk.id = o.package_id
+      left join lateral (
+          select true as found, e.payload, e.status, e.generated_at
+            from public.candidate_evaluations e
+           where e.candidate_id = o.id
+           order by e.generated_at desc nulls last
+           limit 1
+      ) ev on true
      where o.id = cast(:candidate_id as uuid)
 """
 
-_SCORECARD_EVALUATION_SQL = """
-    select payload, status, generated_at
-      from public.candidate_evaluations
-     where candidate_id = cast(:candidate_id as uuid)
-     order by generated_at desc nulls last
-     limit 1
-"""
+_SCORECARD_EXTRA_KEYS = (
+    "evaluation_found",
+    "evaluation_payload",
+    "evaluation_status",
+    "evaluation_generated_at",
+    "scorecard_assessments",
+    "scorecard_responses",
+    "scorecard_progress",
+)
 
-_SCORECARD_ASSESSMENTS_SQL = """
-    select id, title, position, questions
-      from public.assessments
-     where package_id = cast(:package_id as uuid)
-     order by position
-"""
 
-_SCORECARD_RESPONSES_SQL = """
-    select assessment_id, question_id, response
-      from public.candidate_responses
-     where candidate_id = cast(:candidate_id as uuid)
-"""
+def _json_timestamp(value: object) -> datetime | None:
+    """Parse a timestamptz that went through ``jsonb`` (ISO 8601 text).
 
-_SCORECARD_PROGRESS_SQL = """
-    select assessment_id, status, score, completed_at, expires_at, overtime
-      from public.candidate_progress
-     where candidate_id = cast(:candidate_id as uuid)
-"""
+    jsonb renders it in the session time zone; normalize to UTC to match what
+    the driver returns for a plain timestamptz column.
+    """
+    if value is None:
+        return None
+    parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    return parsed.astimezone(timezone.utc)
+
+
+def _json_uuid(value: object) -> UUID:
+    """Parse a uuid that went through ``jsonb`` (text)."""
+    return value if isinstance(value, UUID) else UUID(str(value))
+
 
 _COMPLETION_HELPER_KEYS = ("package_close_time", "db_now", "has_running_timer")
 
@@ -476,7 +518,8 @@ async def get_admin_candidate_scorecard(
 
     Same server-side read pattern as :func:`list_admin_candidates`: the ops
     console cannot read ``candidate_progress`` / ``candidate_responses``
-    through PostgREST, so these reads run behind the ops JWT.
+    through PostgREST, so these reads run behind the ops JWT. Everything
+    comes back in one statement (``_SCORECARD_SQL``).
 
     Args:
         candidate_id: Target candidate UUID.
@@ -486,33 +529,43 @@ async def get_admin_candidate_scorecard(
     Returns:
         Candidate overview row plus evaluation, assessments, responses, progress.
     """
-    params = {"candidate_id": str(candidate_id)}
     try:
-        candidate = (
-            await db.execute(text(_SCORECARD_CANDIDATE_SQL), params)
-        ).mappings().first()
-        if candidate is None:
-            raise HTTPException(status_code=404, detail="Candidate not found")
-
-        evaluation = (
-            await db.execute(text(_SCORECARD_EVALUATION_SQL), params)
-        ).mappings().first()
-        assessments = (
+        row = (
             await db.execute(
-                text(_SCORECARD_ASSESSMENTS_SQL),
-                {"package_id": str(candidate["package_id"])},
+                text(_SCORECARD_SQL), {"candidate_id": str(candidate_id)}
             )
-        ).mappings().all()
-        responses = (
-            await db.execute(text(_SCORECARD_RESPONSES_SQL), params)
-        ).mappings().all()
-        progress = (
-            await db.execute(text(_SCORECARD_PROGRESS_SQL), params)
-        ).mappings().all()
+        ).mappings().first()
     except ProgrammingError as exc:
         raise HTTPException(status_code=503, detail=schema_drift_detail(exc)) from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
 
-    candidate_row = dict(candidate)
+    evaluation = (
+        {
+            "payload": row["evaluation_payload"],
+            "status": row["evaluation_status"],
+            "generated_at": row["evaluation_generated_at"],
+        }
+        if row["evaluation_found"]
+        else None
+    )
+    assessments = [
+        {**a, "id": _json_uuid(a["id"])} for a in row["scorecard_assessments"] or []
+    ]
+    responses = [
+        {**r, "assessment_id": _json_uuid(r["assessment_id"])}
+        for r in row["scorecard_responses"] or []
+    ]
+    progress = [
+        {
+            **p,
+            "assessment_id": _json_uuid(p["assessment_id"]),
+            "completed_at": _json_timestamp(p.get("completed_at")),
+            "expires_at": _json_timestamp(p.get("expires_at")),
+        }
+        for p in row["scorecard_progress"] or []
+    ]
+    candidate_row = {k: v for k, v in row.items() if k not in _SCORECARD_EXTRA_KEYS}
     close_time = candidate_row.get("package_close_time")
     answered: dict[tuple, int] = {}
     for r in responses:
@@ -543,23 +596,23 @@ async def get_admin_candidate_scorecard(
     module_by_id = {m.assessment_id: m for m in modules}
     progress_out = []
     for p in progress:
-        row = dict(p)
-        module = module_by_id.get(row["assessment_id"])
-        row.pop("expires_at", None)
-        row.pop("overtime", None)
+        out = dict(p)
+        module = module_by_id.get(out["assessment_id"])
+        out.pop("expires_at", None)
+        out.pop("overtime", None)
         if module is not None:
-            row["display_status"] = module.status
-            row["answered_questions"] = module.answered_questions
-            row["total_questions"] = module.total_questions
-        progress_out.append(row)
+            out["display_status"] = module.status
+            out["answered_questions"] = module.answered_questions
+            out["total_questions"] = module.total_questions
+        progress_out.append(out)
 
     return {
         "candidate": _with_completion(
             candidate_row, modules=[m.as_dict() for m in modules]
         ),
-        "evaluation": dict(evaluation) if evaluation is not None else None,
-        "assessments": [dict(row) for row in assessments],
-        "responses": [dict(row) for row in responses],
+        "evaluation": evaluation,
+        "assessments": assessments,
+        "responses": responses,
         "progress": progress_out,
     }
 
