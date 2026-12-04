@@ -4,12 +4,9 @@ import Card from '../../components/ui/Card';
 import LegalPolicyModal from '../../components/LegalPolicyModal';
 import { PreviewRunner } from '../../features/assessment-runner/preview-runner';
 import { PREVIEW_ACCESS_CODE } from '../../features/assessment-builder/lib/preview-protocol';
+import OtpCodeInput from '../../features/admin-auth/otp-code-input';
 import { clearStaleCandidateSessionIfExpired } from '../../features/candidate-auth/candidate-otp-api';
-import {
-  OTP_MAX_LENGTH,
-  OTP_MIN_LENGTH,
-  useCandidateOtpLogin,
-} from '../../features/candidate-auth/use-candidate-otp-login';
+import { useCandidateOtpLogin } from '../../features/candidate-auth/use-candidate-otp-login';
 
 const FIELD_INPUT =
   'w-full px-3.5 py-2.5 bg-surface border border-border rounded-lg text-sm text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors disabled:opacity-60';
@@ -314,30 +311,16 @@ function CandidateLogin({ initialAccessCode }) {
             </form>
           ) : (
             <form onSubmit={submitCode} className="space-y-4" noValidate>
-              <p className="text-sm text-muted">
+              <p id="candidate-otp-instructions" className="text-sm text-muted">
                 Code sent to <span className="break-all font-medium text-foreground">{identity.email.trim()}</span>
               </p>
-              <div>
-                <label htmlFor="candidate-otp" className={FIELD_LABEL}>
-                  One-time code
-                </label>
-                <input
-                  id="candidate-otp"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  autoFocus
-                  placeholder="000000"
-                  maxLength={OTP_MAX_LENGTH}
-                  value={login.code}
-                  onChange={(e) => login.setCode(e.target.value)}
-                  disabled={loading}
-                  aria-describedby="candidate-otp-hint"
-                  className="block h-12 w-full rounded-lg border border-slate-200 bg-white px-3 text-center font-mono text-xl tracking-[0.4em] tabular-nums text-slate-900 placeholder:text-slate-400 transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
-                />
-                <p id="candidate-otp-hint" className="mt-2 text-xs text-muted">
-                  {OTP_MIN_LENGTH}-digit code. Check spam if it does not arrive within a minute.
-                </p>
-              </div>
+              <OtpCodeInput
+                value={login.code}
+                onChange={login.setCode}
+                disabled={loading}
+                invalid={Boolean(login.error)}
+                describedBy="candidate-otp-instructions"
+              />
               <FormError message={login.error} />
               <button
                 type="submit"
@@ -362,10 +345,11 @@ function CandidateLogin({ initialAccessCode }) {
                   type="button"
                   onClick={() => void login.resendCode()}
                   disabled={loading || login.cooldown > 0}
-                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-primary-text transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline"
+                  data-state={login.cooldown > 0 ? 'cooldown' : 'ready'}
+                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-primary transition-colors duration-150 hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:text-slate-400"
                 >
                   <IconRefresh className="h-3.5 w-3.5" />
-                  {login.cooldown > 0 ? `Resend OTP in ${login.cooldown}s` : 'Resend OTP'}
+                  Resend OTP
                 </button>
               </div>
             </form>
