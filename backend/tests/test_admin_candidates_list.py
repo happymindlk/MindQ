@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
@@ -91,7 +92,8 @@ def test_lists_candidates_filtered_by_package():
     # One round trip: overview + deadline + running-timer flag together.
     assert session.execute.await_count == 1
     stmt, params = session.execute.await_args.args
-    assert params == {"package_id": str(package_id)}
+    # A package list is complete: no implicit page size.
+    assert params == {"package_id": str(package_id), "limit": None, "offset": 0}
     sql = str(stmt)
     assert "pk.close_time" in sql and "has_running_timer" in sql
 
@@ -164,7 +166,11 @@ def test_lists_all_candidates_without_filter_still_gets_statuses():
 
     assert res.status_code == 200
     assert [r["pipeline_status"] for r in res.json()] == ["incomplete", "completed"]
-    assert session.execute.await_args.args[1] == {"package_id": None}
+    assert session.execute.await_args.args[1] == {
+        "package_id": None,
+        "limit": 500,
+        "offset": 0,
+    }
     assert session.execute.await_count == 1
 
 
@@ -339,4 +345,39 @@ def test_scorecard_rejects_non_ops_user():
     res = _client(session, ops=False).get(f"/admin/candidates/{uuid4()}/scorecard")
 
     assert res.status_code == 403
+    session.execute.assert_not_called()
+
+
+def test_unfiltered_list_is_paged_newest_first():
+    session = _session([])
+
+    res = _client(session).get("/admin/candidates?limit=50&offset=100")
+
+    assert res.status_code == 200
+    stmt, params = session.execute.await_args.args
+    assert params == {"package_id": None, "limit": 50, "offset": 100}
+    sql = " ".join(str(stmt).split())
+    assert "order by o.created_at desc, o.id desc limit :limit offset :offset" in sql
+
+
+def test_package_list_honours_explicit_limit():
+    package_id = uuid4()
+    session = _session([])
+
+    _client(session).get(f"/admin/candidates?package_id={package_id}&limit=10")
+
+    assert session.execute.await_args.args[1] == {
+        "package_id": str(package_id),
+        "limit": 10,
+        "offset": 0,
+    }
+
+
+@pytest.mark.parametrize("query", ["limit=0", "limit=2001", "offset=-1"])
+def test_rejects_out_of_range_paging(query):
+    session = _session([])
+
+    res = _client(session).get(f"/admin/candidates?{query}")
+
+    assert res.status_code == 422
     session.execute.assert_not_called()

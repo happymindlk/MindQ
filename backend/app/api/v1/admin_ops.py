@@ -307,8 +307,14 @@ _CANDIDATE_OVERVIEW_SQL = f"""
       from public.candidate_overview o
       join public.packages pk on pk.id = o.package_id
      where (cast(:package_id as uuid) is null or o.package_id = cast(:package_id as uuid))
-     order by o.created_at desc
+     order by o.created_at desc, o.id desc
+     limit :limit offset :offset
 """
+
+#: Page size for the unfiltered (all-tenant) candidate list when none is given.
+UNFILTERED_CANDIDATES_DEFAULT_LIMIT = 500
+#: Upper bound for any explicit ``limit`` on ``GET /admin/candidates``.
+CANDIDATES_MAX_LIMIT = 2000
 
 _SCORECARD_CANDIDATE_SQL = f"""
     select {_CANDIDATE_OVERVIEW_COLUMNS}
@@ -385,6 +391,8 @@ def _with_completion(row: dict, *, modules: list[dict] | None = None) -> dict:
 @router.get("/candidates", response_model=list[AdminCandidateOverviewRow])
 async def list_admin_candidates(
     package_id: UUID | None = Query(None),
+    limit: int | None = Query(None, ge=1, le=CANDIDATES_MAX_LIMIT),
+    offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
     _: HRUserContext = Depends(get_current_ops_user),
 ):
@@ -397,18 +405,32 @@ async def list_admin_candidates(
     (``Incomplete``) and ``report_available`` cost no extra round trips.
     Per-module progress is lazy-loaded via ``/candidates/{id}/modules``.
 
+    A package-filtered list is complete unless ``limit`` is passed. The
+    unfiltered list spans every tenant, so it is paged: the newest
+    ``UNFILTERED_CANDIDATES_DEFAULT_LIMIT`` rows unless ``limit`` says
+    otherwise (both capped at ``CANDIDATES_MAX_LIMIT``).
+
     Args:
         package_id: Optional package filter.
+        limit: Optional page size.
+        offset: Rows to skip, newest first.
         db: Async database session.
         _: Authenticated ops user.
 
     Returns:
         Overview rows, newest first.
     """
+    if limit is None and package_id is None:
+        limit = UNFILTERED_CANDIDATES_DEFAULT_LIMIT
     try:
         result = await db.execute(
             text(_CANDIDATE_OVERVIEW_SQL),
-            {"package_id": str(package_id) if package_id else None},
+            {
+                "package_id": str(package_id) if package_id else None,
+                # LIMIT NULL is no limit in Postgres.
+                "limit": limit,
+                "offset": offset,
+            },
         )
     except ProgrammingError as exc:
         raise HTTPException(status_code=503, detail=schema_drift_detail(exc)) from exc
