@@ -93,18 +93,32 @@ async def lifespan(app: FastAPI):
         logger.info("app_stopped", extra={"event": "app_stopped"})
 
 
+def api_docs_urls(cfg=settings) -> dict[str, str | None]:
+    """OpenAPI / Swagger / ReDoc paths for ``FastAPI(...)``.
+
+    The schema maps every route and payload, so it is served only on DEBUG
+    stacks, and never in production even if DEBUG is switched on by mistake.
+
+    Args:
+        cfg: Settings to evaluate (defaults to the loaded settings).
+
+    Returns:
+        ``docs_url`` / ``redoc_url`` / ``openapi_url`` kwargs; all None when closed.
+    """
+    enabled = bool(cfg.DEBUG) and not cfg.is_production
+    return {
+        "docs_url": "/docs" if enabled else None,
+        "redoc_url": "/redoc" if enabled else None,
+        "openapi_url": "/openapi.json" if enabled else None,
+    }
+
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description="MindQ Psychometric Assessment Platform API — Create, administer, and analyze psychological assessments.",
     version="1.0.0",
     lifespan=lifespan,
-    # The schema maps every route and payload; only expose it on dev stacks.
-    # Production never serves it, even if DEBUG is switched on by mistake.
-    docs_url="/docs" if settings.DEBUG and not settings.is_production else None,
-    redoc_url="/redoc" if settings.DEBUG and not settings.is_production else None,
-    openapi_url=(
-        "/openapi.json" if settings.DEBUG and not settings.is_production else None
-    ),
+    **api_docs_urls(),
 )
 
 # ---------------------------------------------------------------------------

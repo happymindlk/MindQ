@@ -40,3 +40,5 @@ docs/*.pdf
 docs/*.docx
 
 mindq-ux-audit/screenshots/
+
+debug-*.log
