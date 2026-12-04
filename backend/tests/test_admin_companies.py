@@ -485,3 +485,38 @@ def test_list_corporates_null_counts_and_missing_created_at_default_safely():
     assert row["package_count"] == 0
     assert row["candidate_count"] == 0
     assert row["created_at"] is None
+
+
+
+def test_list_corporates_candidate_count_excludes_soft_deleted():
+    from sqlalchemy.dialects import postgresql
+
+    from app.api.v1.packages import router as packages_router
+
+    result = MagicMock()
+    result.all.return_value = []
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=result)
+    application = FastAPI()
+    application.include_router(packages_router, prefix="/packages")
+
+    async def _db():
+        yield session
+
+    async def _ops():
+        return HRUserContext(user_id=uuid4(), corporate_id=uuid4(), role="admin")
+
+    application.dependency_overrides[get_db] = _db
+    application.dependency_overrides[get_current_ops_user] = _ops
+
+    res = TestClient(application).get("/packages/corporates")
+
+    assert res.status_code == 200
+    sql = str(
+        session.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+    ).replace("\n", " ")
+    candidate_subquery = sql[sql.index("count(candidates.id)"):]
+    assert "candidates.deleted_at IS NULL" in candidate_subquery
+    assert candidate_subquery.index("candidates.deleted_at IS NULL") < candidate_subquery.index(
+        "GROUP BY candidates.corporate_id"
+    )

@@ -617,8 +617,16 @@ async def get_admin_candidate_scorecard(
     }
 
 
+# Explicit columns instead of ``select *``: the list never shows the JD text
+# (``description``, often several KB per package) and must not ship the
+# per-package secrets (``track_secret``, ``review_token``) to every console load.
 _PACKAGE_OVERVIEW_SQL = """
-    select * from public.package_overview order by created_at desc
+    select id, corporate_id, title, target_role, status, access_code,
+           is_active, allow_open_enrollment, client_approved, published_at,
+           reviewed_at, open_time, close_time, created_at, updated_at,
+           corporate_name, corporate_slug, candidate_count
+      from public.package_overview
+     order by created_at desc
 """
 
 

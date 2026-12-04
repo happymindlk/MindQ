@@ -94,6 +94,23 @@ def test_list_packages_passes_through_view_columns():
     assert body[0]["is_active"] is True
 
 
+def test_list_packages_selects_explicit_columns_without_jd_or_secrets():
+    result = MagicMock()
+    result.mappings.return_value.all.return_value = []
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=result)
+
+    res = _client(session).get("/admin/packages")
+
+    assert res.status_code == 200
+    sql = str(session.execute.await_args.args[0])
+    assert "select *" not in sql.lower()
+    for column in ("description", "track_secret", "review_token"):
+        assert column not in sql
+    for column in ("close_time", "target_role", "candidate_count", "corporate_name"):
+        assert column in sql
+
+
 def test_list_packages_rejects_non_ops_user():
     session = AsyncMock()
 

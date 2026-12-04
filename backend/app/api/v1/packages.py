@@ -274,8 +274,11 @@ async def list_corporates_for_ops(
         .group_by(Package.corporate_id)
         .subquery()
     )
+    # Soft-deleted candidates leave every other list and count (candidate_overview,
+    # package_overview); keep the company picker consistent with them.
     cand_count = (
         select(Candidate.corporate_id, func.count(Candidate.id).label("cand_count"))
+        .where(Candidate.deleted_at.is_(None))
         .group_by(Candidate.corporate_id)
         .subquery()
     )
