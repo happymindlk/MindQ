@@ -1,6 +1,18 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useOutlet } from 'react-router-dom';
 import { ADMIN_KEEP_PATTERNS, resolveKeepAliveKey } from './keep-alive-routes';
+import Skeleton from './ui/Skeleton';
+
+/** In-shell placeholder while a lazily loaded page chunk downloads. */
+function RouteChunkFallback() {
+  return (
+    <div className="w-full space-y-4 py-2" role="status" aria-label="Loading" aria-busy="true">
+      <Skeleton className="h-6 w-48" />
+      <Skeleton className="h-3 w-72 max-w-full" />
+      <Skeleton className="h-40 w-full" />
+    </div>
+  );
+}
 
 /**
  * Preserve visited tab trees with CSS hide/show so switching back is instant.
@@ -37,12 +49,14 @@ export default function KeepAliveOutlet({ patterns = ADMIN_KEEP_PATTERNS }) {
             style={{ display: active ? 'contents' : 'none' }}
             aria-hidden={active ? undefined : true}
           >
-            {node}
+            {/* One boundary per tree: a chunk loading for one tab never blanks another. */}
+            <Suspense fallback={<RouteChunkFallback />}>{node}</Suspense>
           </div>
         );
       })}
-      {keepKey == null ? outlet : null}
-      {keepKey != null && !cached ? outlet : null}
+      {keepKey == null || !cached ? (
+        <Suspense fallback={<RouteChunkFallback />}>{outlet}</Suspense>
+      ) : null}
     </>
   );
 }

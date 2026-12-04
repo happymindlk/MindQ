@@ -1,4 +1,4 @@
-import React, { useSyncExternalStore } from 'react';
+import React, { Suspense, lazy, useSyncExternalStore } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 
 import { AuthProvider } from './context/AuthContext.jsx';
@@ -12,32 +12,35 @@ import PortalLayout from './components/PortalLayout';
 import AdminLogin from './pages/admin/Login';
 import ForgotPassword from './pages/admin/ForgotPassword';
 import ResetPassword from './pages/admin/ResetPassword';
-import Dashboard from './pages/admin/Dashboard';
-import Corporates from './pages/admin/Corporates';
-import CorporateDetail from './pages/admin/corporates/corporate-detail';
-import AssessmentLibrary from './pages/admin/AssessmentLibrary';
-import SuiteBuilder from './pages/admin/SuiteBuilder';
-import AssessmentHistory from './pages/admin/AssessmentHistory';
-import CandidateReport from './pages/admin/CandidateReport';
-import CandidateReportPreview from './pages/admin/CandidateReportPreview';
-import AccountSettings from './pages/admin/AccountSettings';
 
 import ClientLogin from './pages/client/login';
-import ClientReview from './pages/client/Review';
-import ClientDashboard from './pages/client/dashboard';
-import ClientCandidateReport from './pages/client/candidate-report';
 import ClientRoute from './pages/client/client-route';
 import ClientSessionProvider from './pages/client/client-session-provider';
 
 import Login from './pages/portal/Login';
-import Guidelines from './pages/portal/Guidelines';
-import TestDashboard from './pages/portal/TestDashboard';
-import TestRunner from './pages/portal/TestRunner';
-import PublicTrack from './pages/public/PublicTrack';
 import PageLoader from './components/ui/PageLoader';
 import { RouteTitle } from './hooks/use-page-title';
 
 import { RESET_PASSWORD_PATH, isRecoveryPending, subscribeRecovery } from './lib/password-recovery';
+
+// Route pages load on demand so each portal (candidate, client, ops) only
+// downloads its own screens. Login pages and layouts stay in the entry chunk.
+const Dashboard = lazy(() => import('./pages/admin/Dashboard'));
+const Corporates = lazy(() => import('./pages/admin/Corporates'));
+const CorporateDetail = lazy(() => import('./pages/admin/corporates/corporate-detail'));
+const AssessmentLibrary = lazy(() => import('./pages/admin/AssessmentLibrary'));
+const SuiteBuilder = lazy(() => import('./pages/admin/SuiteBuilder'));
+const AssessmentHistory = lazy(() => import('./pages/admin/AssessmentHistory'));
+const CandidateReport = lazy(() => import('./pages/admin/CandidateReport'));
+const CandidateReportPreview = lazy(() => import('./pages/admin/CandidateReportPreview'));
+const AccountSettings = lazy(() => import('./pages/admin/AccountSettings'));
+const ClientReview = lazy(() => import('./pages/client/Review'));
+const ClientDashboard = lazy(() => import('./pages/client/dashboard'));
+const ClientCandidateReport = lazy(() => import('./pages/client/candidate-report'));
+const Guidelines = lazy(() => import('./pages/portal/Guidelines'));
+const TestDashboard = lazy(() => import('./pages/portal/TestDashboard'));
+const TestRunner = lazy(() => import('./pages/portal/TestRunner'));
+const PublicTrack = lazy(() => import('./pages/public/PublicTrack'));
 
 function AssessmentRedirect() {
   const [params] = useSearchParams();
@@ -90,6 +93,7 @@ function App() {
       <BrowserRouter>
         <RouteTitle />
         <RecoveryRedirect>
+        <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/" element={<RootRedirect />} />
 
@@ -156,6 +160,7 @@ function App() {
             <Route path="test/:testId" element={<TestRunner />} />
           </Route>
         </Routes>
+        </Suspense>
         </RecoveryRedirect>
       </BrowserRouter>
       </ClientSessionProvider>
