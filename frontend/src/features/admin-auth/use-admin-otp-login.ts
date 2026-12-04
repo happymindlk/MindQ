@@ -11,11 +11,16 @@ import {
 export const OTP_LENGTH = 6;
 export const OTP_TTL_SECONDS = 5 * 60;
 export const RESEND_COOLDOWN_SECONDS = 120;
+export const OTP_EXPIRED_MESSAGE = 'OTP expired. Request a new OTP.';
 
 export type AdminLoginStep = 'credentials' | 'otp';
 
 function message(err: unknown, fallback: string): string {
   return friendlyErrorMessage(err, fallback);
+}
+
+function isExpiredCode(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 401 && /^OTP expired/i.test(err.message);
 }
 
 function isExpiredSession(err: unknown): boolean {
@@ -53,6 +58,8 @@ export function useAdminOtpLogin(onAuthenticated: () => Promise<void> | void) {
   const [loading, setLoading] = useState(false);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [resendAt, setResendAt] = useState<number | null>(null);
+  // Set when the server reports the code (or its temp token) expired.
+  const [serverExpired, setServerExpired] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const submitted = useRef<string | null>(null);
   const onAuthenticatedRef = useRef(onAuthenticated);
@@ -99,7 +106,8 @@ export function useAdminOtpLogin(onAuthenticated: () => Promise<void> | void) {
     expiresAt === null ? OTP_TTL_SECONDS : Math.max(0, Math.ceil((expiresAt - now) / 1000));
   const resendCooldown =
     resendAt === null ? RESEND_COOLDOWN_SECONDS : Math.max(0, Math.ceil((resendAt - now) / 1000));
-  const expired = step === 'otp' && expiresAt !== null && secondsRemaining === 0;
+  const expired =
+    step === 'otp' && ((expiresAt !== null && secondsRemaining === 0) || serverExpired);
   const canResend = step === 'otp' && !loading && resendCooldown === 0 && password.length > 0;
 
   const applyChallenge = useCallback((token: string) => {
@@ -109,6 +117,7 @@ export function useAdminOtpLogin(onAuthenticated: () => Promise<void> | void) {
     submitted.current = null;
     setExpiresAt(started + OTP_TTL_SECONDS * 1000);
     setResendAt(started + RESEND_COOLDOWN_SECONDS * 1000);
+    setServerExpired(false);
     setNow(started);
     setStep('otp');
   }, []);
@@ -146,8 +155,15 @@ export function useAdminOtpLogin(onAuthenticated: () => Promise<void> | void) {
       } catch (err) {
         submitted.current = null;
         if (!mountedRef.current || isAbortError(err)) return;
+        if (isExpiredCode(err)) {
+          setCodeState('');
+          setServerExpired(true);
+          setError(OTP_EXPIRED_MESSAGE);
+          return;
+        }
         if (isExpiredSession(err)) {
           setStep('credentials');
+          setServerExpired(false);
           setTempToken(null);
           setPassword('');
           setCodeState('');
@@ -200,6 +216,7 @@ export function useAdminOtpLogin(onAuthenticated: () => Promise<void> | void) {
     setError(null);
     setExpiresAt(null);
     setResendAt(null);
+    setServerExpired(false);
     submitted.current = null;
   }, []);
 
@@ -211,7 +228,7 @@ export function useAdminOtpLogin(onAuthenticated: () => Promise<void> | void) {
     setPassword,
     code,
     setCode,
-    error: error ?? (expired ? 'This code has expired. Resend a new code.' : null),
+    error: error ?? (expired ? OTP_EXPIRED_MESSAGE : null),
     loading,
     secondsRemaining,
     resendCooldown,

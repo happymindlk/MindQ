@@ -15,6 +15,15 @@ function Harness() {
 }
 
 describe('OtpCodeInput', () => {
+  it('renders digits in Noto Sans with tabular numerals', () => {
+    render(<Harness />);
+    for (let index = 1; index <= 6; index += 1) {
+      const box = screen.getByLabelText(`Digit ${index} of 6`);
+      expect(box.className).toContain("font-['Noto_Sans',sans-serif]");
+      expect(box.className).toContain('tabular-nums');
+    }
+  });
+
   it('advances focus as digits are typed', async () => {
     const user = userEvent.setup();
     render(<Harness />);

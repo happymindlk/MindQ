@@ -115,13 +115,35 @@ describe('useAdminOtpLogin', () => {
     expect(establishAdminSession).not.toHaveBeenCalled();
   });
 
+  it('stays on the otp step and blocks input when the server says the code expired', async () => {
+    verifyAdminOtp.mockRejectedValue(new ApiError('OTP expired. Request a new OTP.', 401));
+    const { result } = await reachOtp();
+    await act(async () => {
+      result.current.setCode('123456');
+    });
+    expect(result.current.step).toBe('otp');
+    expect(result.current.expired).toBe(true);
+    expect(result.current.code).toBe('');
+    expect(result.current.error).toBe('OTP expired. Request a new OTP.');
+
+    await act(async () => {
+      vi.advanceTimersByTime(120_000);
+    });
+    requestAdminOtp.mockResolvedValueOnce({ status: 'otp_required', temp_token: 'n'.repeat(24) });
+    await act(async () => {
+      await result.current.resend();
+    });
+    expect(result.current.expired).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
   it('shows an expiry message when the five minutes elapse', async () => {
     const { result } = await reachOtp();
     await act(async () => {
       vi.advanceTimersByTime(5 * 60 * 1000);
     });
     expect(result.current.expired).toBe(true);
-    expect(result.current.error).toBe('This code has expired. Resend a new code.');
+    expect(result.current.error).toBe('OTP expired. Request a new OTP.');
     expect(result.current.canResend).toBe(true);
   });
 

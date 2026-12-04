@@ -30,6 +30,7 @@ from app.services.admin_otp import (
     seal_secret,
     send_block_reason,
     unseal_secret,
+    verify_admin_otp,
 )
 from app.services.email import admin_otp_message, render_admin_otp_html
 from app.services.supabase_password import (
@@ -394,3 +395,108 @@ async def test_verify_rejects_malformed_codes(async_client, _routes, code):
     )
     assert res.status_code == 422
     assert _routes == []
+
+
+class _VerifyDb:
+    """Minimal AsyncSession stand-in: every execute returns the one challenge row."""
+
+    def __init__(self, row):
+        self.row = row
+        self.commits = 0
+
+    async def execute(self, _query):
+        return SimpleNamespace(scalar_one_or_none=lambda: self.row)
+
+    async def commit(self):
+        self.commits += 1
+
+
+@pytest.fixture
+def _verify_service(monkeypatch):
+    revoked: list[str] = []
+
+    async def fake_membership(_db, user_id):
+        return SimpleNamespace(
+            user_id=user_id, full_name="Ops Admin", role="admin", corporate_id=uuid4()
+        )
+
+    async def fake_revoke(token):
+        revoked.append(token)
+
+    monkeypatch.setattr("app.services.admin_otp._ops_membership", fake_membership)
+    monkeypatch.setattr("app.services.admin_otp.revoke_supabase_session", fake_revoke)
+    return revoked
+
+
+def _held_row(otp: str, *, expires_in: timedelta):
+    row, _now = _challenge(otp, expires_in=expires_in)
+    row.user_id = uuid4()
+    row.email = "ops@mindq.com"
+    row.access_token = seal_secret("held-access")
+    row.refresh_token = seal_secret("held-refresh")
+    row.expires_in = 3600
+    return row
+
+
+@pytest.mark.asyncio
+async def test_verify_expired_temp_token_says_otp_expired(_verify_service):
+    expired = jwt.encode(
+        {"sub": str(uuid4()), "challenge_id": str(uuid4()), "typ": "admin_otp",
+         "aud": ADMIN_OTP_AUDIENCE, "exp": datetime.now(timezone.utc) - timedelta(seconds=1)},
+        settings.SECRET_KEY,
+        algorithm="HS256",
+    )
+    with pytest.raises(AdminLoginError) as exc:
+        await verify_admin_otp(_VerifyDb(None), expired, "123456")
+    assert exc.value.status_code == 401
+    assert exc.value.detail == "OTP expired. Request a new OTP."
+
+
+@pytest.mark.asyncio
+async def test_verify_forged_temp_token_is_still_an_invalid_session(_verify_service):
+    forged = jwt.encode(
+        {"sub": str(uuid4()), "challenge_id": str(uuid4()), "typ": "admin_otp",
+         "aud": ADMIN_OTP_AUDIENCE, "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+        "not-the-server-secret-with-32-bytes!!",
+        algorithm="HS256",
+    )
+    with pytest.raises(AdminLoginError) as exc:
+        await verify_admin_otp(_VerifyDb(None), forged, "123456")
+    assert exc.value.status_code == 401
+    assert exc.value.detail == "Invalid or expired verification session"
+
+
+@pytest.mark.asyncio
+async def test_verify_expired_code_says_otp_expired_and_revokes(_verify_service):
+    row = _held_row("123456", expires_in=timedelta(seconds=-1))
+    token = issue_admin_otp_token(row.id, row.user_id)
+    with pytest.raises(AdminLoginError) as exc:
+        await verify_admin_otp(_VerifyDb(row), token, "123456")
+    assert exc.value.status_code == 401
+    assert exc.value.detail == "OTP expired. Request a new OTP."
+    assert _verify_service == ["held-access"]
+    assert row.access_token is None
+
+
+@pytest.mark.asyncio
+async def test_verify_wrong_code_keeps_the_generic_message(_verify_service):
+    row = _held_row("123456", expires_in=timedelta(minutes=5))
+    token = issue_admin_otp_token(row.id, row.user_id)
+    with pytest.raises(AdminLoginError) as exc:
+        await verify_admin_otp(_VerifyDb(row), token, "000000")
+    assert exc.value.status_code == 401
+    assert exc.value.detail == "Invalid or expired verification code"
+    assert _verify_service == []
+
+
+@pytest.mark.asyncio
+async def test_verify_route_passes_the_expired_message_through(async_client, _routes, monkeypatch):
+    async def expired_verify(_db, _token, _code):
+        raise AdminLoginError(401, "OTP expired. Request a new OTP.")
+
+    monkeypatch.setattr("app.api.v1.admin_auth.verify_admin_otp", expired_verify)
+    res = await async_client.post(
+        VERIFY_URL, json={"temp_token": "t" * 24, "otp_code": "123456"}
+    )
+    assert res.status_code == 401
+    assert res.json()["detail"] == "OTP expired. Request a new OTP."
