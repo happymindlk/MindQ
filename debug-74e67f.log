@@ -1,2 +1,0 @@
-{"data":{"total":1,"advisories":["dompurify"],"vulnCount":1},"hypothesisId":"A","message":"pre-fix audit summary","sessionId":"74e67f","timestamp":1792725126580,"location":"npm-audit:before"}
-{"data":{"exitHint":"pass","critical":0,"total":0,"high":0},"hypothesisId":"B","message":"post-fix audit summary","sessionId":"74e67f","timestamp":1792725132202,"location":"npm-audit:after"}
