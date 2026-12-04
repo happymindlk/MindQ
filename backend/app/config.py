@@ -161,6 +161,10 @@ class Settings(BaseSettings):
     CORS_ORIGINS: Annotated[str | list[str], NoDecode] = (
         "http://localhost:3000,http://localhost:5173"
     )
+    # Host headers the API accepts (TrustedHostMiddleware), CSV or JSON list,
+    # e.g. "api.mindqtalent.com". Blank = check disabled. /health and
+    # /health/ready are exempt so load-balancer probes by node IP still pass.
+    ALLOWED_HOSTS: Annotated[str | list[str], NoDecode] = ""
     # Number of trusted reverse proxies in front of the API (Cloudflare, Render, …).
     # 0 = ignore X-Forwarded-For entirely; any client can forge that header.
     TRUSTED_PROXY_HOPS: int = 0
@@ -178,7 +182,7 @@ class Settings(BaseSettings):
         populate_by_name=True,
     )
 
-    @field_validator("CORS_ORIGINS", mode="before")
+    @field_validator("CORS_ORIGINS", "ALLOWED_HOSTS", mode="before")
     @classmethod
     def _parse_cors_origins(cls, value: object) -> str | list[str]:
         """Accept comma-separated strings, JSON lists, or real lists."""
@@ -253,6 +257,26 @@ class Settings(BaseSettings):
                 origin.strip().rstrip("/") for origin in text.split(",") if origin.strip()
             ]
         return [str(raw).strip().rstrip("/")] if str(raw).strip() else []
+
+    @property
+    def allowed_hosts_list(self) -> list[str]:
+        """Configured trusted Host values (lowercased); empty disables the check."""
+        raw = self.ALLOWED_HOSTS
+        if isinstance(raw, (list, tuple, set)):
+            items = [str(host) for host in raw]
+        else:
+            text = str(raw or "").strip()
+            parsed = None
+            if text.startswith("["):
+                try:
+                    parsed = json.loads(text)
+                except json.JSONDecodeError:
+                    parsed = None
+            if isinstance(parsed, list):
+                items = [str(host) for host in parsed]
+            else:
+                items = text.split(",")
+        return [host.strip().lower() for host in items if host.strip()]
 
     @staticmethod
     def _usable_secret(value: object) -> str:

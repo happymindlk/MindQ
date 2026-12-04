@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.gzip import GZipMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.v1.invites import router as invites_router
@@ -92,22 +93,40 @@ async def lifespan(app: FastAPI):
         logger.info("app_stopped", extra={"event": "app_stopped"})
 
 
+def api_docs_urls(cfg=settings) -> dict[str, str | None]:
+    """OpenAPI / Swagger / ReDoc paths for ``FastAPI(...)``.
+
+    The schema maps every route and payload, so it is served only on DEBUG
+    stacks, and never in production even if DEBUG is switched on by mistake.
+
+    Args:
+        cfg: Settings to evaluate (defaults to the loaded settings).
+
+    Returns:
+        ``docs_url`` / ``redoc_url`` / ``openapi_url`` kwargs; all None when closed.
+    """
+    enabled = bool(cfg.DEBUG) and not cfg.is_production
+    return {
+        "docs_url": "/docs" if enabled else None,
+        "redoc_url": "/redoc" if enabled else None,
+        "openapi_url": "/openapi.json" if enabled else None,
+    }
+
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description="MindQ Psychometric Assessment Platform API — Create, administer, and analyze psychological assessments.",
     version="1.0.0",
     lifespan=lifespan,
-    # The schema maps every route and payload; only expose it on dev stacks.
-    docs_url="/docs" if settings.DEBUG else None,
-    redoc_url="/redoc" if settings.DEBUG else None,
-    openapi_url="/openapi.json" if settings.DEBUG else None,
+    **api_docs_urls(),
 )
 
 # ---------------------------------------------------------------------------
 # CORS / origin resolution (single source of truth for middleware + errors)
 # ---------------------------------------------------------------------------
 
-#: Hosted origins that must always work, in every environment.
+#: Hosted QA / preview origins, allowed everywhere except production. Production
+#: accepts only the exact origins in ``CORS_ORIGINS`` / ``FRONTEND_URL``.
 DEFAULT_ALLOWED_ORIGINS: tuple[str, ...] = (
     "https://qa.app.mindqtalent.com",
     "https://mindq.pages.dev",
@@ -132,6 +151,17 @@ PAGES_DEV_ORIGIN_REGEX = r"^https://([a-z0-9-]+\.)?mindq\.pages\.dev$"
 ALLOW_ORIGIN_REGEX = f"{MINDQTALENT_ORIGIN_REGEX}|{PAGES_DEV_ORIGIN_REGEX}"
 
 _allow_origin_pattern = re.compile(ALLOW_ORIGIN_REGEX)
+
+
+def _origin_regex() -> str | None:
+    """Subdomain regex for non-production stacks; production is exact-match only.
+
+    With ``allow_credentials=True`` every regex match receives credentialed
+    CORS, so production must not trust QA or Pages preview subdomains.
+    """
+    if getattr(settings, "is_production", False):
+        return None
+    return ALLOW_ORIGIN_REGEX
 
 
 def _normalize_origin(value: object) -> str:
@@ -180,8 +210,9 @@ def _coerce_origins(value: object) -> list[str]:
 def _build_allowed_origins() -> list[str]:
     """Unified allowlist: settings (list or CSV) + FRONTEND_URL + defaults.
 
-    Localhost origins are added only outside production, and stripped in
-    production even when ``CORS_ORIGINS`` lists them.
+    QA / preview defaults and localhost origins are added only outside
+    production. Localhost is stripped in production even when
+    ``CORS_ORIGINS`` lists it.
     """
     candidates: list[str] = []
     # `cors_origins_list` already normalizes list/CSV; reading the raw value
@@ -190,9 +221,9 @@ def _build_allowed_origins() -> list[str]:
     if hasattr(settings, "cors_origins_list"):
         candidates.extend(_coerce_origins(settings.cors_origins_list))
     candidates.extend(_coerce_origins(getattr(settings, "FRONTEND_URL", None)))
-    candidates.extend(DEFAULT_ALLOWED_ORIGINS)
     production = bool(getattr(settings, "is_production", False))
     if not production:
+        candidates.extend(DEFAULT_ALLOWED_ORIGINS)
         candidates.extend(LOCAL_DEV_ORIGINS)
 
     seen: set[str] = set()
@@ -222,14 +253,16 @@ def is_origin_allowed(origin: str | None) -> bool:
         origin: Raw ``Origin`` header value, if present.
 
     Returns:
-        True for an exact allowlist match or a ``mindqtalent.com`` /
-        ``pages.dev`` https-subdomain regex match.
+        True for an exact allowlist match, or (outside production) a
+        ``mindqtalent.com`` / ``mindq.pages.dev`` https-subdomain regex match.
     """
     if not origin:
         return False
     normalized = _normalize_origin(origin)
     # Rebuild from live settings so env / test overrides are honoured, not
     # only the import-time snapshot used to configure CORSMiddleware.
+    if getattr(settings, "is_production", False):
+        return normalized in _build_allowed_origins()
     if normalized in allowed_origins or normalized in _build_allowed_origins():
         return True
     return _allow_origin_pattern.fullmatch(normalized) is not None
@@ -278,17 +311,46 @@ class ProcessTimeMiddleware:
         await self.app(scope, receive, send_wrapper)
 
 
-# Security headers innermost, then process-time, then GZip, CORS last (outermost):
+#: Paths load balancers probe by node IP; never Host-checked.
+HOST_CHECK_EXEMPT_PATHS = frozenset({"/health", "/health/ready"})
+
+
+class TrustedHostExceptHealthMiddleware:
+    """``TrustedHostMiddleware`` that lets health probes through on any Host.
+
+    Load balancers often probe ``http://<node-ip>/health/ready``; rejecting
+    that Host would take every node out of rotation.
+    """
+
+    def __init__(self, app: ASGIApp, allowed_hosts: list[str]) -> None:
+        self.app = app
+        self.checked = TrustedHostMiddleware(app, allowed_hosts=allowed_hosts)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope.get("path") in HOST_CHECK_EXEMPT_PATHS:
+            await self.app(scope, receive, send)
+            return
+        await self.checked(scope, receive, send)
+
+
+# Security headers innermost, then process-time, then GZip, Host check, CORS
+# last (outermost):
 # Starlette runs the last-added middleware outermost, so preflight (OPTIONS) is
 # answered by CORSMiddleware before any inner middleware can reject or reroute it.
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(ProcessTimeMiddleware)
 app.add_middleware(GZipMiddleware, minimum_size=500)
+# Inside CORS so a rejected Host still gets CORS headers on its 400.
+if settings.allowed_hosts_list:
+    app.add_middleware(
+        TrustedHostExceptHealthMiddleware,
+        allowed_hosts=settings.allowed_hosts_list,
+    )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_origin_regex=ALLOW_ORIGIN_REGEX,
+    allow_origin_regex=_origin_regex(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
