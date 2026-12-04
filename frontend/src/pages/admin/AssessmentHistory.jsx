@@ -20,7 +20,7 @@ import Modal from '../../components/ui/Modal';
 import { SkeletonRows } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/useToast';
 import { adminApi } from '../../lib/adminApi';
-import { cachedQuery, invalidateQuery } from '../../lib/query-cache';
+import { cachedQuery, invalidateQuery, peekQuery } from '../../lib/query-cache';
 import DeadlineLabel from '../../features/package-schedule/deadline-label';
 import HistoryCandidateRow, { CANDIDATE_MODULES_KEY, StatusBadge } from './history-candidate-row';
 import ExtendDeadlineModal from '../../features/package-schedule/extend-deadline-modal';
@@ -30,6 +30,15 @@ import {
   packageLifecycleStatus,
 } from '../../lib/pipeline-status';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
+
+/** Cache key for one package's candidate list (GET /admin/candidates). */
+function adminCandidatesKey(packageId) {
+  return `admin-candidates:${packageId}`;
+}
+
+// Candidates progress through tests while ops watch this page: keep the list
+// cached across quick back-navigation but revalidate after half a minute.
+const CANDIDATES_STALE_TIME_MS = 30 * 1000;
 
 /**
  * Group a flat package list by corporate_id for accordion rows.
@@ -216,15 +225,35 @@ export default function AssessmentHistory() {
     [packagesLoaded, loadingPackages],
   );
 
-  const loadCandidates = useCallback(async (pkgId) => {
-    setLoadingCandidates((prev) => ({ ...prev, [pkgId]: true }));
+  /**
+   * Load a package's candidates. A cached list paints at once (no skeleton)
+   * while a stale one revalidates; concurrent calls share one request.
+   * Pass ``force`` after a mutation on this page.
+   */
+  const loadCandidates = useCallback(async (pkgId, { force = false } = {}) => {
+    const key = adminCandidatesKey(pkgId);
+    // Drop the entry and any in-flight request that predates the mutation.
+    if (force) invalidateQuery(key);
+    const cached = peekQuery(key);
+    if (cached) {
+      setCandidatesByPackage((prev) =>
+        prev[pkgId] === cached ? prev : { ...prev, [pkgId]: cached },
+      );
+    } else {
+      setLoadingCandidates((prev) => ({ ...prev, [pkgId]: true }));
+    }
     try {
-      const cand = await adminApi.getCandidates(pkgId);
-      setCandidatesByPackage((prev) => ({ ...prev, [pkgId]: cand || [] }));
+      const cand =
+        (await cachedQuery(key, () => adminApi.getCandidates(pkgId), {
+          staleTime: CANDIDATES_STALE_TIME_MS,
+        })) || [];
+      setCandidatesByPackage((prev) =>
+        prev[pkgId] === cand ? prev : { ...prev, [pkgId]: cand },
+      );
     } catch (err) {
       setError(friendlyErrorMessage(err, 'Failed to load candidates'));
     } finally {
-      setLoadingCandidates((prev) => ({ ...prev, [pkgId]: false }));
+      if (!cached) setLoadingCandidates((prev) => ({ ...prev, [pkgId]: false }));
     }
   }, []);
 
@@ -315,7 +344,7 @@ export default function AssessmentHistory() {
       const pkgId = resetTarget.package_id;
       invalidateQuery(CANDIDATE_MODULES_KEY);
       setResetTarget(null);
-      if (pkgId) await loadCandidates(pkgId);
+      if (pkgId) await loadCandidates(pkgId, { force: true });
     } catch (err) {
       toast({
         variant: 'error',
@@ -340,7 +369,7 @@ export default function AssessmentHistory() {
       const pkgId = deleteTarget.package_id;
       invalidateQuery(CANDIDATE_MODULES_KEY);
       setDeleteTarget(null);
-      if (pkgId) await loadCandidates(pkgId);
+      if (pkgId) await loadCandidates(pkgId, { force: true });
     } catch (err) {
       toast({
         variant: 'error',
@@ -534,7 +563,7 @@ export default function AssessmentHistory() {
                                   packageId={pkg.id}
                                   corporateId={corp.id}
                                   compact
-                                  onInvited={() => loadCandidates(pkg.id)}
+                                  onInvited={() => loadCandidates(pkg.id, { force: true })}
                                 />
                               </div>
                               {loadingCandidates[pkg.id] && <SkeletonRows rows={3} />}

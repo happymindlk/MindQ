@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ const {
   getCandidates,
   getCandidateModules,
   downloadReport,
+  softDeleteCandidate,
   toast,
 } = vi.hoisted(() => ({
   listCorporates: vi.fn(),
@@ -19,6 +20,7 @@ const {
   getCandidates: vi.fn(),
   getCandidateModules: vi.fn(),
   downloadReport: vi.fn(),
+  softDeleteCandidate: vi.fn(),
   toast: vi.fn(),
 }));
 
@@ -33,6 +35,7 @@ vi.mock("../../lib/adminApi", async (importOriginal) => {
       getCandidates,
       getCandidateModules,
       downloadReport,
+      softDeleteCandidate,
     },
   };
 });
@@ -201,5 +204,48 @@ describe("AssessmentHistory incomplete candidates", () => {
     expect(
       await within(row).findByText(/boom|Failed to load assessment details/),
     ).toBeInTheDocument();
+  });
+});
+
+describe("AssessmentHistory candidate list cache", () => {
+  beforeEach(() => {
+    invalidateQuery();
+    vi.clearAllMocks();
+    listCorporates.mockResolvedValue([CORP]);
+    getPackages.mockResolvedValue([PKG]);
+    getCandidates.mockResolvedValue([incomplete, notStarted]);
+  });
+
+  it("reuses the cached list when the page remounts", async () => {
+    const first = renderPage();
+    await screen.findByText("Ada Lovelace");
+    first.unmount();
+
+    renderPage();
+    expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument();
+    expect(getCandidates).toHaveBeenCalledTimes(1);
+    expect(getCandidates).toHaveBeenCalledWith("pkg-1");
+  });
+
+  it("dedupes concurrent loads into one request", async () => {
+    renderPage();
+    renderPage();
+    await screen.findAllByText("Ada Lovelace");
+    expect(getCandidates).toHaveBeenCalledTimes(1);
+  });
+
+  it("refetches after deleting a candidate instead of serving the cache", async () => {
+    softDeleteCandidate.mockResolvedValue({ ok: true });
+    const user = userEvent.setup();
+    renderPage();
+    const row = (await screen.findByText("Bob Byte")).closest("li");
+    getCandidates.mockResolvedValue([incomplete]);
+
+    await user.click(within(row).getByRole("button", { name: "Delete Bob Byte" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm Delete" }));
+
+    expect(softDeleteCandidate).toHaveBeenCalledWith("cand-2");
+    await waitFor(() => expect(screen.queryByText("Bob Byte")).not.toBeInTheDocument());
+    expect(getCandidates).toHaveBeenCalledTimes(2);
   });
 });
