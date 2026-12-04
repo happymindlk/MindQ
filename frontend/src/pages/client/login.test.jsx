@@ -170,6 +170,7 @@ describe('ClientLogin OTP verification step', () => {
     await submitEmail();
     const resend = screen.getByRole('button', { name: /^Resend OTP$/ });
     expect(resend.textContent).toBe('Resend OTP');
+    expect(resend.querySelector('svg')).toBeNull();
     expect(resend.hasAttribute('disabled')).toBe(true);
     expect(screen.queryByText(/Resend OTP in/)).toBeNull();
 

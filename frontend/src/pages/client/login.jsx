@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Mail, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Mail } from 'lucide-react';
 import BrandLogo from '../../components/BrandLogo';
 import OtpCodeInput from '../../features/admin-auth/otp-code-input';
 import { clientApi } from '../../lib/clientApi';
@@ -261,7 +261,6 @@ export default function ClientLogin() {
                   data-state={cooldown > 0 ? 'cooldown' : 'ready'}
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-md py-1 text-xs font-medium text-primary transition-colors duration-150 hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:text-muted"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   Resend OTP
                 </button>
                 <button
