@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import and_, delete, func, literal_column, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import Assessment
@@ -645,29 +646,33 @@ class ClientPackageService:
         Returns:
             Catalog rows sorted by kind then position.
         """
-        result = await session.execute(
+        # Pick the newest version per lineage in SQL so superseded versions'
+        # question banks never leave the database.
+        lineage = func.coalesce(GlobalModule.lineage_id, GlobalModule.id)
+        newest = (
             select(GlobalModule)
             .where(
                 GlobalModule.is_active.is_(True),
                 GlobalModule.status == "published",
             )
-            .order_by(GlobalModule.module_kind, GlobalModule.position, GlobalModule.title)
+            .distinct(lineage)
+            .order_by(
+                lineage,
+                func.coalesce(GlobalModule.version, 1).desc(),
+                GlobalModule.module_kind,
+                GlobalModule.position,
+                GlobalModule.title,
+            )
+            .subquery()
+        )
+        module = aliased(GlobalModule, newest)
+        result = await session.execute(
+            select(module).order_by(module.module_kind, module.position, module.title)
         )
         rows = result.scalars().all()
-        latest: dict[UUID, GlobalModule] = {}
-        for row in rows:
-            lineage = getattr(row, "lineage_id", None) or row.id
-            current = latest.get(lineage)
-            if current is None or int(getattr(row, "version", 1) or 1) > int(
-                getattr(current, "version", 1) or 1
-            ):
-                latest[lineage] = row
-        keep = {id(r) for r in latest.values()}
 
         out: list[GlobalModuleResponse] = []
         for row in rows:
-            if id(row) not in keep:
-                continue
             questions = row.questions if isinstance(row.questions, list) else []
             facets = {
                 str(q.get("facet") or q.get("evaluated_competency") or "").strip()
@@ -705,7 +710,9 @@ class ClientPackageService:
                     facet_count=len(facets),
                     position=row.position,
                     is_active=row.is_active,
-                    questions=copy.deepcopy(questions),
+                    # Validation copies the list and each dict; the rows are
+                    # read-only here, so no deep copy is needed.
+                    questions=questions,
                 )
             )
         return out
