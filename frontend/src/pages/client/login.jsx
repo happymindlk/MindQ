@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Mail, RefreshCw } from 'lucide-react';
 import BrandLogo from '../../components/BrandLogo';
+import OtpCodeInput from '../../features/admin-auth/otp-code-input';
 import { clientApi } from '../../lib/clientApi';
 import { cachedQuery } from '../../lib/query-cache';
 import { CLIENT_DASHBOARD_KEY } from './use-client-dashboard';
@@ -17,14 +18,6 @@ const CODE_LENGTH = 6;
  */
 const RESEND_COOLDOWN_SECONDS = 30;
 
-/** "45s" under a minute, else "m:ss". */
-function formatWait(seconds) {
-  if (seconds < 60) return `${seconds}s`;
-  const m = Math.floor(seconds / 60);
-  const s = String(seconds % 60).padStart(2, '0');
-  return `${m}:${s}`;
-}
-
 function ErrorBanner({ message }) {
   if (!message) return null;
   return (
@@ -37,12 +30,19 @@ function ErrorBanner({ message }) {
   );
 }
 
-function SubmitButton({ loading, disabled, children }) {
+const SUBMIT_TONES = {
+  indigo:
+    'bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 focus-visible:ring-indigo-400',
+  primary:
+    'bg-primary hover:bg-primary-hover active:bg-primary-active focus-visible:ring-primary',
+};
+
+function SubmitButton({ loading, disabled, tone = 'indigo', children }) {
   return (
     <button
       type="submit"
       disabled={disabled || loading}
-      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 active:bg-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-muted"
+      className={`inline-flex h-10 w-full items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold text-white transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:bg-surface-raised disabled:text-muted ${SUBMIT_TONES[tone]}`}
     >
       {loading ? (
         <span
@@ -237,27 +237,20 @@ export default function ClientLogin() {
             <form onSubmit={verify} className="space-y-4" noValidate>
               <div>
                 <h1 className="text-lg font-semibold text-foreground">Enter code</h1>
-                <p className="mt-1 text-sm text-muted">
+                <p id="client-otp-instructions" className="mt-1 text-sm text-muted">
                   We sent a {CODE_LENGTH}-digit code to{' '}
                   <span className="font-medium text-foreground">{email}</span>.
                 </p>
               </div>
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-muted">One-time code</span>
-                <input
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  autoFocus
-                  placeholder="000000"
-                  maxLength={8}
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                  disabled={loading}
-                  className={`${inputClass} text-center font-mono text-base tracking-[0.4em] tabular-nums`}
-                />
-              </label>
+              <OtpCodeInput
+                value={code}
+                onChange={setCode}
+                disabled={loading}
+                invalid={Boolean(error)}
+                describedBy="client-otp-instructions"
+              />
               <ErrorBanner message={error} />
-              <SubmitButton loading={loading} disabled={code.length < CODE_LENGTH}>
+              <SubmitButton tone="primary" loading={loading} disabled={code.length < CODE_LENGTH}>
                 Verify and continue
               </SubmitButton>
               <div className="flex flex-col gap-1.5">
@@ -265,10 +258,11 @@ export default function ClientLogin() {
                   type="button"
                   onClick={() => void resendOtp()}
                   disabled={loading || cooldown > 0}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-md py-1 text-xs text-indigo-600 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 disabled:cursor-not-allowed disabled:text-muted disabled:no-underline dark:text-indigo-400"
+                  data-state={cooldown > 0 ? 'cooldown' : 'ready'}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-md py-1 text-xs font-medium text-primary transition-colors duration-150 hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:text-muted"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  {cooldown > 0 ? `Resend OTP in ${formatWait(cooldown)}` : 'Resend OTP'}
+                  Resend OTP
                 </button>
                 <button
                   type="button"
