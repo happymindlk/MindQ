@@ -8,7 +8,7 @@ import BrandLogo from '../../components/BrandLogo';
 import { useAuth } from '../../context/useAuth';
 import { isSupabaseConfigured } from '../../lib/supabaseClient';
 import OtpCodeInput from '../../features/admin-auth/otp-code-input';
-import { formatClock, useAdminOtpLogin } from '../../features/admin-auth/use-admin-otp-login';
+import { useAdminOtpLogin } from '../../features/admin-auth/use-admin-otp-login';
 
 export default function AdminLogin() {
   const navigate = useNavigate();
@@ -115,11 +115,8 @@ export default function AdminLogin() {
                 onChange={login.setCode}
                 disabled={login.loading || login.expired}
                 invalid={Boolean(login.error)}
-                describedBy="admin-otp-instructions admin-otp-timer"
+                describedBy="admin-otp-instructions"
               />
-              <p id="admin-otp-timer" className="font-mono text-sm tabular-nums text-muted">
-                Code expires in {formatClock(login.secondsRemaining)}
-              </p>
 
               {login.error && (
                 <div role="alert" className="text-sm text-danger bg-danger/10 border border-danger/20 rounded-lg px-3 py-2">
@@ -129,17 +126,16 @@ export default function AdminLogin() {
 
               <Button
                 type="button"
-                variant="secondary"
+                variant={login.canResend ? 'primary' : 'secondary'}
                 className="w-full"
                 size="lg"
+                data-state={login.canResend ? 'ready' : 'cooldown'}
                 disabled={!login.canResend || login.loading}
                 onClick={() => {
                   void login.resend();
                 }}
               >
-                {login.resendCooldown > 0
-                  ? `Resend OTP in ${formatClock(login.resendCooldown)}`
-                  : 'Resend OTP'}
+                Resend OTP
               </Button>
               <button
                 type="button"

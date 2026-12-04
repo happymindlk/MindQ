@@ -65,6 +65,8 @@ ADMIN_OTP_TYPE = "admin_otp"
 _INVALID_CREDENTIALS = "Invalid email or password"
 _INVALID_CODE = "Invalid or expired verification code"
 _INVALID_SESSION = "Invalid or expired verification session"
+# Shown on the admin OTP card; the frontend matches the "OTP expired" prefix.
+_EXPIRED_CODE = "OTP expired. Request a new OTP."
 _SEND_WINDOW_BLOCK = "Too many verification codes were requested. Try again later."
 _NOT_ADMIN = "This account cannot access the admin portal"
 _MAIL_FAILED = "Could not send the verification email. Try again."
@@ -656,6 +658,9 @@ async def verify_admin_otp(
     """
     try:
         challenge_id, user_id = decode_admin_otp_token(temp_token)
+    except jwt.ExpiredSignatureError as exc:
+        # The temp token shares the code's five-minute TTL.
+        raise AdminLoginError(401, _EXPIRED_CODE) from exc
     except jwt.PyJWTError as exc:
         raise AdminLoginError(401, _INVALID_SESSION) from exc
 
@@ -723,4 +728,6 @@ async def verify_admin_otp(
         "admin_otp_rejected",
         extra={"event": "admin_otp_rejected", "user_id": str(user_id), "verdict": verdict},
     )
+    if verdict == "expired":
+        raise AdminLoginError(401, _EXPIRED_CODE)
     raise AdminLoginError(401, _INVALID_CODE)
