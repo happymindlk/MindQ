@@ -1,6 +1,7 @@
 """ClientPackageService.list_modules: newest version per lineage, chosen in SQL."""
 from __future__ import annotations
 
+import re
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -56,19 +57,23 @@ async def test_list_modules_picks_newest_version_per_lineage_in_sql() -> None:
 
     await ClientPackageService.list_modules(session)
 
-    sql = str(
-        session.execute.call_args[0][0].compile(dialect=postgresql.dialect())
-    ).replace("\n", " ")
+    # Literal binds + collapsed whitespace: bind-parameter names and line
+    # breaks differ between SQLAlchemy releases.
+    compiled = session.execute.call_args[0][0].compile(
+        dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+    )
+    sql = re.sub(r"\s+", " ", str(compiled))
     assert session.execute.await_count == 1
     assert "DISTINCT ON (coalesce(global_modules.lineage_id, global_modules.id))" in sql
-    assert (
-        "ORDER BY coalesce(global_modules.lineage_id, global_modules.id), "
-        "coalesce(global_modules.version, %(coalesce_1)s) DESC" in sql
+    assert re.search(
+        r"ORDER BY coalesce\(global_modules\.lineage_id, global_modules\.id\), "
+        r"coalesce\(global_modules\.version, 1\) DESC",
+        sql,
     )
     assert "global_modules.is_active IS true" in sql
-    assert "global_modules.status = %(status_1)s" in sql
-    assert sql.rstrip().endswith(
-        "ORDER BY anon_1.module_kind, anon_1.position, anon_1.title"
+    assert "global_modules.status = 'published'" in sql
+    assert re.search(
+        r"ORDER BY \w+\.module_kind, \w+\.position, \w+\.title$", sql.strip()
     )
 
 
