@@ -1,6 +1,8 @@
 """MindQ Report data for on-screen preview and client-side PDF export."""
 from __future__ import annotations
 
+import logging
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -51,10 +53,19 @@ from app.services.report_synthesis import (
 )
 from app.services.scoring import _extract_answer
 from app.services.audit_log import log_report_accessed
-from app.services.report_snapshot import read_report_snapshot
+from app.services.report_snapshot import (
+    read_report_snapshot,
+    snapshot_is_stale,
+    upsert_report_snapshot,
+)
 from app.services.technical_eval import TechnicalEvalService
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
+
+#: Synthesis states whose live-assembled report is final enough to cache.
+_SNAPSHOT_FINAL_STATES = frozenset({"ok", "skipped", "held_for_review"})
 
 _PSYCHOMETRIC_LEAK_KEYS = ("trait", "trait_key", "band", "bands", "psychometric", "likert_band", "weight")
 
@@ -465,6 +476,7 @@ async def assemble_technical_report_data(
     Returns:
         The MindQ Report payload.
     """
+    assembly_started_at = datetime.now(timezone.utc)
     package = (
         await db.execute(select(Package).where(Package.id == candidate.package_id))
     ).scalar_one_or_none()
@@ -549,7 +561,7 @@ async def assemble_technical_report_data(
         if scores_released
         else sum(1 for o in outcomes if o.status in {"COMPLETED", "TIMED_OUT"})
     )
-    return MindQReportResponse(
+    report = MindQReportResponse(
         candidate_id=candidate.id,
         company_name=corporate.name if corporate else "",
         company_logo_url=_safe_logo_url(getattr(corporate, "logo_url", None) if corporate else None),
@@ -588,3 +600,56 @@ async def assemble_technical_report_data(
             else []
         ),
     )
+    if queue_refresh and not missing_open_evals:
+        await _persist_view_snapshot(
+            db, candidate, report, assembled_after=assembly_started_at
+        )
+    return report
+
+
+async def _persist_view_snapshot(
+    db: AsyncSession,
+    candidate: Candidate,
+    report: MindQReportResponse,
+    *,
+    assembled_after: datetime,
+) -> None:
+    """Cache a final live-assembled report so later views skip reassembly.
+
+    Without this only the background prewarmer wrote snapshots, so every view
+    (and every poll) before it ran, or after it failed, rebuilt the report
+    from scratch. Only final, fully scored payloads are stored: the same ones
+    ``read_report_snapshot`` would serve. Best-effort: a failed write is
+    logged and the view still returns the report.
+
+    Args:
+        db: Request session.
+        candidate: Candidate the report belongs to.
+        report: Live-assembled report.
+        assembled_after: When assembly started; a snapshot updated after this
+            (by the prewarmer) is newer and is left alone.
+    """
+    if report.synthesis_status not in _SNAPSHOT_FINAL_STATES:
+        return
+    if snapshot_is_stale(report):
+        return
+    candidate_id = candidate.id
+    try:
+        # A savepoint keeps a failed insert from poisoning the request
+        # session; a full rollback would expire ``candidate``, which callers
+        # still read afterwards (lazy loads are not allowed under asyncio).
+        async with db.begin_nested():
+            await upsert_report_snapshot(
+                db,
+                candidate,
+                report,
+                only_if_older_than=assembled_after,
+                commit=False,
+            )
+        await db.commit()
+    except Exception:
+        logger.warning(
+            "report_snapshot_view_write_failed candidate_id=%s",
+            candidate_id,
+            exc_info=True,
+        )

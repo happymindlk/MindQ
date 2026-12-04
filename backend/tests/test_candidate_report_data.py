@@ -644,3 +644,92 @@ def test_report_data_partial_before_deadline_stays_masked(
     assert body["synthesis_status"] == "pending"
     assert all(r["score"] is None for r in body["competency_breakdown"])
     assert synthesis_stub["calls"] == []
+
+
+@pytest.fixture
+def snapshot_writes(monkeypatch):
+    """Record view-path snapshot writes instead of executing them."""
+    writes: list[dict] = []
+
+    async def _upsert(_db, candidate, report, **kwargs):
+        writes.append({"candidate": candidate, "report": report, **kwargs})
+
+    monkeypatch.setattr(candidate_reports, "upsert_report_snapshot", _upsert)
+    return writes
+
+
+def _client_with_commit(app, results):
+    db = MagicMock()
+    db.execute = AsyncMock(side_effect=results)
+    db.commit = AsyncMock()
+
+    async def _db():
+        yield db
+
+    app.dependency_overrides[get_db] = _db
+    return TestClient(app), db
+
+
+def test_report_data_persists_final_live_report_as_snapshot(
+    app, corp_id, candidate_id, synthesis_stub, snapshot_writes
+):
+    """A final live-assembled report is cached so the next view skips reassembly."""
+    results, _gm = _full_fixture(candidate_id, corp_id)
+    synthesis_stub["result"] = CachedSynthesis(SYNTHESIS, "ok", needs_refresh=False)
+    client, db = _client_with_commit(app, results)
+    before = datetime.now(timezone.utc)
+
+    res = client.get(f"/api/v1/candidates/{candidate_id}/report-data")
+
+    assert res.status_code == 200
+    assert len(snapshot_writes) == 1
+    write = snapshot_writes[0]
+    assert write["report"].synthesis_status == "ok"
+    assert write["commit"] is False
+    assert write["only_if_older_than"] >= before
+    db.begin_nested.assert_called_once()
+    db.commit.assert_awaited_once()
+
+
+def test_report_data_does_not_snapshot_while_open_evals_missing(
+    app, corp_id, candidate_id, synthesis_stub, snapshot_writes
+):
+    """Pending open-ended grades keep the live path so later views re-queue them."""
+    results, _gm = _full_fixture(candidate_id, corp_id)
+    synthesis_stub["result"] = CachedSynthesis(SYNTHESIS, "ok", needs_refresh=False)
+    synthesis_stub["missing_evals"] = True
+    client, _db = _client_with_commit(app, results)
+
+    assert client.get(f"/api/v1/candidates/{candidate_id}/report-data").status_code == 200
+    assert snapshot_writes == []
+
+
+def test_report_data_does_not_snapshot_generating_report(
+    app, corp_id, candidate_id, synthesis_stub, snapshot_writes
+):
+    results, _gm = _full_fixture(candidate_id, corp_id)
+    synthesis_stub["result"] = CachedSynthesis(None, "failed", needs_refresh=False)
+    client, _db = _client_with_commit(app, results)
+
+    body = client.get(f"/api/v1/candidates/{candidate_id}/report-data").json()
+    assert body["synthesis_status"] == "generating"
+    assert snapshot_writes == []
+
+
+def test_report_data_survives_snapshot_write_failure(
+    app, corp_id, candidate_id, synthesis_stub, monkeypatch
+):
+    """A failed best-effort snapshot write never fails the view."""
+
+    async def _boom(*_a, **_k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(candidate_reports, "upsert_report_snapshot", _boom)
+    results, _gm = _full_fixture(candidate_id, corp_id)
+    synthesis_stub["result"] = CachedSynthesis(SYNTHESIS, "ok", needs_refresh=False)
+    client, db = _client_with_commit(app, results)
+
+    res = client.get(f"/api/v1/candidates/{candidate_id}/report-data")
+    assert res.status_code == 200
+    assert res.json()["synthesis_status"] == "ok"
+    db.commit.assert_not_awaited()

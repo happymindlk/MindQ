@@ -302,3 +302,22 @@ def test_non_ops_caller_is_forbidden(method: str, path: str, kwargs: dict):
         )
     assert res.status_code == 403
     session.execute.assert_not_called()
+
+
+def test_list_packages_scopes_aggregate_subqueries_to_tenant():
+    """Progress and assessment counts must be tenant-filtered before GROUP BY.
+
+    Unscoped subqueries aggregated every tenant's rows on each call, because
+    Postgres cannot push the outer join predicate into a grouped subquery.
+    """
+    from sqlalchemy.dialects import postgresql
+
+    corp = _corporate()
+    session = _list_session(True, [])
+    res = _client(session).get("/packages", params={"corporate_id": str(corp.id)})
+    assert res.status_code == 200
+
+    stmt = session.execute.await_args_list[1].args[0]
+    sql = " ".join(str(stmt.compile(dialect=postgresql.dialect())).lower().split())
+    assert "assessments.package_id in (select candidates.package_id" in sql
+    assert "candidate_progress.candidate_id in (select candidates.id" in sql

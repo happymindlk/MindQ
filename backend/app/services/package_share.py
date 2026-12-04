@@ -89,14 +89,25 @@ async def list_corporate_packages(
     if exists is None:
         raise LookupError("Corporate not found")
 
+    # Scope both aggregates to this tenant before grouping. Postgres cannot push
+    # the outer join predicate into a GROUP BY subquery, so unscoped versions
+    # aggregated every tenant's assessments and progress rows on each call.
+    tenant_candidate_packages = select(Candidate.package_id).where(
+        Candidate.corporate_id == corporate_id
+    )
+    tenant_candidates = select(Candidate.id).where(Candidate.corporate_id == corporate_id)
     assessment_totals = (
         select(Assessment.package_id, func.count(Assessment.id).label("total"))
+        .where(Assessment.package_id.in_(tenant_candidate_packages))
         .group_by(Assessment.package_id)
         .subquery()
     )
     completed_per_candidate = (
         select(CandidateProgress.candidate_id, func.count(CandidateProgress.id).label("done"))
-        .where(CandidateProgress.status == "COMPLETED")
+        .where(
+            CandidateProgress.status == "COMPLETED",
+            CandidateProgress.candidate_id.in_(tenant_candidates),
+        )
         .group_by(CandidateProgress.candidate_id)
         .subquery()
     )
