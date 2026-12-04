@@ -35,7 +35,7 @@ from app.services.report_synthesis import (
 from tests.test_candidate_report_data import (  # noqa: F401  (pytest fixtures)
     _candidate,
     _client,
-    _scalar_result,
+    _context_result,
     _scalars_result,
     app,
     candidate_id,
@@ -261,9 +261,7 @@ def _report_results(candidate_id, corp_id, *, close_time):
     )
     corporate = SimpleNamespace(id=corp_id, name="Acme", logo_url=None)
     results = [
-        _scalar_result(candidate),
-        _scalar_result(package),
-        _scalar_result(corporate),
+        _context_result(candidate, package, corporate),
         _scalars_result(assessments),
         _scalars_result(progress),
         _scalars_result([]),

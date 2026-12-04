@@ -107,6 +107,15 @@ def _scalar_result(value):
     return result
 
 
+def _context_result(candidate, package, corporate, snapshot=None):
+    """The report-data route's single candidate + package + corporate + snapshot row."""
+    result = MagicMock()
+    result.one_or_none.return_value = (
+        None if candidate is None else (candidate, package, corporate, snapshot)
+    )
+    return result
+
+
 def _scalars_result(values):
     result = MagicMock()
     result.scalars.return_value.all.return_value = values
@@ -136,7 +145,7 @@ def _candidate(candidate_id, corp_id, package_id):
 
 def test_report_data_forbids_other_tenant(app, corp_id, candidate_id):
     candidate = _candidate(candidate_id, uuid4(), uuid4())
-    client = _client(app, [_scalar_result(candidate)])
+    client = _client(app, [_context_result(candidate, None, None)])
     res = client.get(f"/api/v1/candidates/{candidate_id}/report-data")
     assert res.status_code == 403
 
@@ -218,9 +227,7 @@ def _full_fixture(candidate_id, corp_id):
         SimpleNamespace(assessment_id=custom_id, question_id="c2", response={"answer": "A"}),
     ]
     results = [
-        _scalar_result(candidate),
-        _scalar_result(package),
-        _scalar_result(corporate),
+        _context_result(candidate, package, corporate),
         _scalars_result(assessments),
         _scalars_result(progress),
         _scalars_result(responses),
@@ -464,9 +471,7 @@ def test_report_data_filters_localhost_logo(app, corp_id, candidate_id, synthesi
     client = _client(
         app,
         [
-            _scalar_result(candidate),
-            _scalar_result(package),
-            _scalar_result(corporate),
+            _context_result(candidate, package, corporate),
             _scalars_result(assessments),
             _scalars_result(progress),
             _scalars_result(responses),
@@ -485,9 +490,7 @@ def test_report_data_with_no_completed_assessments(app, corp_id, candidate_id, s
     client = _client(
         app,
         [
-            _scalar_result(candidate),
-            _scalar_result(package),
-            _scalar_result(corporate),
+            _context_result(candidate, package, corporate),
             _scalars_result([]),
             _scalars_result([]),
             _scalars_result([]),
@@ -542,9 +545,7 @@ def test_report_data_includes_failed_ai_eval_keys(app, corp_id, candidate_id, sy
     client = _client(
         app,
         [
-            _scalar_result(candidate),
-            _scalar_result(package),
-            _scalar_result(corporate),
+            _context_result(candidate, package, corporate),
             _scalars_result(assessments),
             _scalars_result(progress),
             _scalars_result(responses),
@@ -592,9 +593,7 @@ def _partial_fixture(candidate_id, corp_id, *, close_time):
         ),
     ]
     return [
-        _scalar_result(candidate),
-        _scalar_result(package),
-        _scalar_result(corporate),
+        _context_result(candidate, package, corporate),
         _scalars_result(assessments),
         _scalars_result(progress),
         _scalars_result([]),
@@ -733,3 +732,66 @@ def test_report_data_survives_snapshot_write_failure(
     assert res.status_code == 200
     assert res.json()["synthesis_status"] == "ok"
     db.commit.assert_not_awaited()
+
+
+def test_report_data_serves_stored_snapshot_in_one_round_trip(
+    app, corp_id, candidate_id, synthesis_stub
+):
+    """The snapshot row rides along with the candidate: no second query."""
+    from app.schemas.mindq_report import MindQReportResponse
+
+    package_id = uuid4()
+    stored = MindQReportResponse(
+        candidate_id=candidate_id,
+        company_name="Acme",
+        candidate_full_name="Pat Lee",
+        candidate_email="pat@ex.com",
+        target_role="Analyst",
+        total_assessments_completed=1,
+        executive_summary="Stored summary.",
+        synthesis_status="ok",
+    )
+    snapshot = SimpleNamespace(
+        payload=stored.model_dump(mode="json"), synthesis_status="ok"
+    )
+    candidate = _candidate(candidate_id, corp_id, package_id)
+    client, db = _client_with_commit(
+        app, [_context_result(candidate, None, None, snapshot)]
+    )
+
+    res = client.get(f"/api/v1/candidates/{candidate_id}/report-data")
+
+    assert res.status_code == 200
+    assert res.json()["executive_summary"] == "Stored summary."
+    assert db.execute.await_count == 1
+    assert synthesis_stub["calls"] == []
+    sql = str(db.execute.await_args.args[0])
+    assert "candidate_reports" in sql and "corporates" in sql and "packages" in sql
+
+
+def test_report_data_unknown_candidate_returns_404(app, candidate_id):
+    client = _client(app, [_context_result(None, None, None)])
+    assert client.get(f"/api/v1/candidates/{candidate_id}/report-data").status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_assemble_without_context_loads_package_and_corporate_together(
+    corp_id, candidate_id, synthesis_stub, snapshot_writes
+):
+    """Other callers (client portal, prewarm) get package + corporate in one query."""
+    results, _gm = _full_fixture(candidate_id, corp_id)
+    _context, *rest = results
+    candidate, package, corporate, _snapshot = _context.one_or_none.return_value
+    pair = MagicMock()
+    pair.one_or_none.return_value = (package, corporate)
+    db = MagicMock()
+    db.execute = AsyncMock(side_effect=[pair, *rest])
+    db.commit = AsyncMock()
+
+    report = await candidate_reports.assemble_technical_report_data(db, candidate)
+
+    assert report.company_name == "Acme"
+    assert report.target_role == "Data Analyst"
+    assert db.execute.await_count == 1 + len(rest)
+    first_sql = str(db.execute.await_args_list[0].args[0])
+    assert "packages" in first_sql and "corporates" in first_sql

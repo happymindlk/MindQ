@@ -40,6 +40,25 @@ async def read_report_snapshot(
             select(CandidateReport).where(CandidateReport.candidate_id == candidate_id)
         )
     ).scalar_one_or_none()
+    return snapshot_from_row(row, candidate_id)
+
+
+def snapshot_from_row(
+    row: CandidateReport | None, candidate_id: UUID
+) -> MindQReportResponse | None:
+    """Parse an already-loaded ``candidate_reports`` row into a servable report.
+
+    Lets callers that fetched the row in a wider query (the report-data route
+    loads it with the candidate) skip a second round trip.
+
+    Args:
+        row: Snapshot row, or None when the candidate has none.
+        candidate_id: Candidate the row belongs to (for logging).
+
+    Returns:
+        Parsed ``MindQReportResponse``, or ``None`` when missing / incomplete
+        / stale, so the caller assembles the report live.
+    """
     if row is None:
         return None
     # Guard against non-CandidateReport rows (e.g. mocked execute side-effects)
