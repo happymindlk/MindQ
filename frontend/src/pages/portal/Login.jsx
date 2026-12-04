@@ -35,15 +35,6 @@ function IconArrowLeft({ className = 'w-4 h-4' }) {
   );
 }
 
-function IconRefresh({ className = 'w-4 h-4' }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-      <path d="M21 3v5h-5" />
-    </svg>
-  );
-}
-
 function IconSpinner({ className = 'w-4 h-4' }) {
   return (
     <svg className={`animate-spin ${className}`} viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -348,7 +339,6 @@ function CandidateLogin({ initialAccessCode }) {
                   data-state={login.cooldown > 0 ? 'cooldown' : 'ready'}
                   className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-primary transition-colors duration-150 hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:text-slate-400"
                 >
-                  <IconRefresh className="h-3.5 w-3.5" />
                   Resend OTP
                 </button>
               </div>

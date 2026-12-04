@@ -159,6 +159,7 @@ describe('portal OTP verification step', () => {
     await reachCodeStep();
     const resend = screen.getByRole('button', { name: /^Resend OTP$/ });
     expect(resend.textContent).toBe('Resend OTP');
+    expect(resend.querySelector('svg')).toBeNull();
     expect(screen.queryByText(/Resend OTP in/)).toBeNull();
     expect(resend).toBeDisabled();
     expect(resend.getAttribute('data-state')).toBe('cooldown');
