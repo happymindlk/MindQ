@@ -153,12 +153,12 @@ describe('AdminLogin OTP timers', () => {
     await reachOtp();
     const resend = screen.getByRole('button', { name: /^Resend OTP$/ });
     await act(async () => {
-      vi.advanceTimersByTime(119_000);
+      vi.advanceTimersByTime(119000);
     });
     expect(resend).toBeDisabled();
 
     await act(async () => {
-      vi.advanceTimersByTime(1_000);
+      vi.advanceTimersByTime(1000);
     });
     expect(resend).toBeEnabled();
     expect(resend).toHaveAttribute('data-state', 'ready');
