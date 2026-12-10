@@ -190,6 +190,12 @@ class MindQReportResponse(MindQReport):
         return report_status_from_synthesis(self.synthesis_status)
 
 
+class ReportRetryResponse(BaseModel):
+    """Result of an HR Retry on a failed / stalled report."""
+
+    report_status: ReportStatus
+
+
 def role_alignment_for_report(items: list[Any] | None) -> list[RoleAlignmentReportItem]:
     """Map Gemini role_alignment rows onto the HTTP report shape.
 

@@ -28,9 +28,11 @@ from app.schemas.mindq_report import (
     REPORT_SNAPSHOT_SCHEMA,
     MindQReportResponse,
     ReportCustomQuestion,
+    ReportRetryResponse,
     SynthesisStatus,
     role_alignment_for_report,
 )
+from app.services.report_readiness import ReportRetryError, request_report_retry
 from app.security import enforce_user_rate_limit, report_view_limiter
 from app.services.background import (
     claim_report_refresh,
@@ -244,6 +246,45 @@ def _custom_questions(
                 )
             )
     return out
+
+
+@router.post("/{candidate_id}/report/retry", response_model=ReportRetryResponse)
+async def retry_candidate_report(
+    candidate_id: UUID,
+    hr: HRUserContext = Depends(get_current_hr_user),
+    db: AsyncSession = Depends(get_db),
+) -> ReportRetryResponse:
+    """Re-queue AI synthesis for a failed or stalled report (HR / ops).
+
+    Args:
+        candidate_id: ``candidates.id``.
+        hr: Authenticated HR or ops user.
+        db: Async database session.
+
+    Returns:
+        ``{"report_status": "generating"}``.
+    """
+    enforce_user_rate_limit(report_view_limiter, hr.user_id, "report_retry")
+    candidate = (
+        await db.execute(
+            select(Candidate).where(
+                Candidate.id == candidate_id,
+                Candidate.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    if not is_ops_role(hr.role) and candidate.corporate_id != hr.corporate_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    try:
+        status = await request_report_retry(db, candidate)
+    except ReportRetryError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+    return ReportRetryResponse(report_status=status)
 
 
 @router.get("/{candidate_id}/report-data", response_model=MindQReportResponse)

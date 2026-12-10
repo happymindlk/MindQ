@@ -39,7 +39,8 @@ from app.schemas.client_package import (
     ClientScorecardResponse,
     ClientSessionResponse,
 )
-from app.schemas.mindq_report import MindQReportResponse
+from app.schemas.mindq_report import MindQReportResponse, ReportRetryResponse
+from app.services.report_readiness import ReportRetryError, request_report_retry
 from app.security import (
     enforce_rate_limit,
     enforce_user_rate_limit,
@@ -232,6 +233,38 @@ async def client_report_data(
         format="json",
     )
     return report
+
+
+@router.post(
+    "/candidates/{candidate_id}/report/retry", response_model=ReportRetryResponse
+)
+async def client_report_retry(
+    candidate_id: UUID,
+    client: ClientUserContext = Depends(get_current_client_user),
+    db: AsyncSession = Depends(get_db),
+) -> ReportRetryResponse:
+    """Re-queue AI synthesis for a failed or stalled report, tenant-scoped.
+
+    Idempotent inside the refresh cooldown; never starts duplicate runs.
+
+    Args:
+        candidate_id: Candidate belonging to the caller's tenant.
+        client: Verified client JWT identity.
+        db: Async database session.
+
+    Returns:
+        ``{"report_status": "generating"}``.
+    """
+    enforce_user_rate_limit(report_view_limiter, client.user_id, "client_report_retry")
+    candidate = await _tenant_candidate(db, client, candidate_id)
+    try:
+        status = await request_report_retry(db, candidate)
+    except ReportRetryError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+    return ReportRetryResponse(report_status=status)
 
 
 @router.get("/candidates/{candidate_id}/report")
