@@ -472,6 +472,15 @@ export const adminApi = {
   async getReportData(candidateId) {
     return authedJson(`/api/v1/candidates/${candidateId}/report-data`, 'Failed to load report data');
   },
+
+  /** Re-queue AI synthesis for a failed or stalled report. */
+  async retryReport(candidateId) {
+    return authedJson(
+      `/api/v1/candidates/${encodeURIComponent(candidateId)}/report/retry`,
+      'Could not retry report generation',
+      { method: 'POST' },
+    );
+  },
 };
 
 // Client-side CSV export of the (already RLS-scoped) candidate overview rows.

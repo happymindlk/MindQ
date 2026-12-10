@@ -291,6 +291,62 @@ def test_build_module_outcomes_falls_back_to_graded_open_items() -> None:
     assert outcomes[0].score == 70.0
 
 
+# --- 32/32 auto-submit is not "Timed Out / Incomplete" -----------------------
+
+
+def _mcq_module(n: int):
+    return _assessment("IPIP-IPC", questions=[{"id": f"q{i}", "type": "mcq"} for i in range(n)])
+
+
+def _answers(assessment, n: int):
+    return [
+        SimpleNamespace(assessment_id=assessment.id, question_id=f"q{i}", response="A")
+        for i in range(n)
+    ]
+
+
+def test_fully_answered_auto_submit_is_not_timed_out() -> None:
+    module = _mcq_module(4)
+    timer_expired = SimpleNamespace(
+        **{**_progress(module, score=75.0).__dict__, "expires_at": DONE}
+    )
+    outcomes = build_module_outcomes([module], [timer_expired], _answers(module, 4), {})
+    assert outcomes[0].timed_out is False
+    assert outcomes[0].status == "COMPLETED"
+    assert outcomes[0].score == 75.0
+    assert outcomes[0].display_score != "Incomplete"
+
+
+def test_fully_answered_overtime_submit_is_not_timed_out() -> None:
+    module = _mcq_module(4)
+    outcomes = build_module_outcomes(
+        [module], [_progress(module, score=50.0, overtime=True)], _answers(module, 4), {}
+    )
+    assert outcomes[0].timed_out is False
+    assert outcomes[0].status == "COMPLETED"
+
+
+def test_partially_answered_auto_submit_stays_timed_out() -> None:
+    module = _mcq_module(4)
+    outcomes = build_module_outcomes(
+        [module], [_progress(module, score=None, overtime=True)], _answers(module, 2), {}
+    )
+    assert outcomes[0].timed_out is True
+    assert outcomes[0].status == "TIMED_OUT"
+
+
+def test_instrument_completeness_all_answered_is_not_timed_out() -> None:
+    from app.services.report_synthesis import _module_timed_out
+
+    prog = SimpleNamespace(status="COMPLETED", overtime=True, completed_at=DONE, expires_at=DONE)
+    full = {"items_total": 32, "items_answered": 32, "unanswered_count": 0}
+    partial = {"items_total": 32, "items_answered": 20, "unanswered_count": 12}
+    assert _module_timed_out(prog, full) is False
+    assert _module_timed_out(prog, partial) is True
+    assert _module_timed_out(prog, None, answered=32, total=32) is False
+    assert _module_timed_out(prog, None, answered=31, total=32) is True
+
+
 # --- compute_category_averages ------------------------------------------------
 
 

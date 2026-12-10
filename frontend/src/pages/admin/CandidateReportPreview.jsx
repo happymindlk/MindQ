@@ -24,10 +24,18 @@ export default function CandidateReportPreview() {
   const { candidateId } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { data, error, loading, retry, narrativeLoading } = useReportData(
-    candidateId,
-    adminApi.getReportData,
-  );
+  const {
+    data,
+    error,
+    loading,
+    retry,
+    narrativeLoading,
+    narrativeStatus,
+    synthesisCapped,
+    retryNarrative,
+    retryingNarrative,
+    retryNarrativeError,
+  } = useReportData(candidateId, adminApi.getReportData, { retryReport: adminApi.retryReport });
   const [downloading, setDownloading] = useState(false);
   usePageTitle(data?.candidate_full_name);
 
@@ -73,17 +81,25 @@ export default function CandidateReportPreview() {
       {!loading && error && (
         <EmptyState
           icon={FileText}
-          title="Report unavailable"
+          title={synthesisCapped ? 'Report generation failed' : 'Report unavailable'}
           description={error}
-          actionLabel="Retry"
-          onAction={retry}
+          actionLabel={synthesisCapped ? undefined : 'Retry'}
+          onAction={synthesisCapped ? undefined : retry}
         />
       )}
 
       {!loading && !error && data && (
         <div className="overflow-x-auto py-2 print:overflow-visible print:p-0">
           <div className="mx-auto w-full max-w-[210mm] rounded-sm bg-white px-[15mm] py-6 font-['Poppins'] shadow-lg ring-1 ring-black/5 print:max-w-none print:px-0 print:py-0 print:shadow-none print:ring-0">
-            <MindQReport data={data} narrativeLoading={narrativeLoading} />
+            <MindQReport
+              data={data}
+              narrativeLoading={narrativeLoading}
+              narrativeStatus={narrativeStatus}
+              synthesisCapped={synthesisCapped}
+              onRetryNarrative={retryNarrative}
+              retryingNarrative={retryingNarrative}
+              retryNarrativeError={retryNarrativeError}
+            />
           </div>
         </div>
       )}

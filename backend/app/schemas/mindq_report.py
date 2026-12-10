@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from app.schemas.jd_evaluation import (
     ALIGNMENT_LABELS,
@@ -22,6 +22,32 @@ ReportCategory = Literal["Cognitive", "Personality", "Behavioral", "Technical"]
 SynthesisStatus = Literal[
     "ok", "failed", "skipped", "pending", "generating", "held_for_review"
 ]
+# Client-facing readiness: ``ready`` only once deterministic scores and the AI
+# synthesis (competency breakdown prose, strengths / areas to explore) exist.
+ReportStatus = Literal["generating", "ready", "failed"]
+
+# Bump when report assembly changes so stored ``candidate_reports`` snapshots
+# rebuild live. v2: fully answered auto-submits are no longer "Timed Out".
+REPORT_SNAPSHOT_SCHEMA = 2
+
+_READY_SYNTHESIS: frozenset[str] = frozenset({"ok", "skipped", "held_for_review"})
+
+
+def report_status_from_synthesis(status: str | None) -> ReportStatus:
+    """Map a ``SynthesisStatus`` onto the client-facing ``ReportStatus``.
+
+    Args:
+        status: Synthesis status from the report payload or snapshot row.
+
+    Returns:
+        ``ready`` for ok / skipped / held_for_review, ``failed`` for failed,
+        otherwise ``generating`` (pending / generating / unknown).
+    """
+    if status in _READY_SYNTHESIS:
+        return "ready"
+    if status == "failed":
+        return "failed"
+    return "generating"
 
 
 class SubscaleScore(BaseModel):
@@ -154,6 +180,20 @@ class MindQReportResponse(MindQReport):
     # Before the deadline with modules still unfinished, every score is masked.
     # Renderers show status-only rows and "X / Y" instead of an empty report.
     scores_withheld: bool = False
+    # Payloads stored before a field existed parse as schema 1 (stale).
+    snapshot_schema: int = 1
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def report_status(self) -> ReportStatus:
+        """``generating`` | ``ready`` | ``failed``, derived from ``synthesis_status``."""
+        return report_status_from_synthesis(self.synthesis_status)
+
+
+class ReportRetryResponse(BaseModel):
+    """Result of an HR Retry on a failed / stalled report."""
+
+    report_status: ReportStatus
 
 
 def role_alignment_for_report(items: list[Any] | None) -> list[RoleAlignmentReportItem]:

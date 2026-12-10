@@ -28,6 +28,68 @@ def _no_portal_session(monkeypatch):
     )
 
 
+@pytest.fixture
+def real_answer_counts():
+    """Opt out of ``_no_answer_counts`` to exercise the real count query."""
+
+
+@pytest.fixture(autouse=True)
+def _no_answer_counts(request, monkeypatch):
+    """Scripted ``execute`` sequences don't include the metadata count query."""
+    if "real_answer_counts" in request.fixturenames:
+        return
+    monkeypatch.setattr(
+        "app.services.assessment_expiry._answer_counts", AsyncMock(return_value=None)
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answered", "total", "all_answered", "status"),
+    [(32, 32, True, "completed"), (20, 32, False, "time_up")],
+)
+async def test_auto_submit_logs_answer_completeness(
+    real_answer_counts, monkeypatch, caplog, answered, total, all_answered, status
+):
+    """Timer auto-submit records whether every question was answered (32/32)."""
+    completed = SimpleNamespace(started_at=NOW, completed_at=NOW, server_duration_seconds=60)
+    monkeypatch.setattr(
+        "app.services.assessment_expiry.CandidateService.submit_test",
+        AsyncMock(return_value=(completed, False, "", "IPIP-IPC")),
+    )
+    monkeypatch.setattr("app.services.assessment_expiry.record_session_event", AsyncMock())
+    counts = MagicMock()
+    counts.one_or_none.return_value = (total, answered)
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=counts)
+    candidate = SimpleNamespace(id=uuid4(), corporate_id=uuid4())
+
+    with caplog.at_level("INFO", logger="app.assessment_expiry"):
+        assert await finalize_one_expired(session, candidate=candidate, assessment_id=uuid4())
+
+    line = next(r.getMessage() for r in caplog.records if "assessment_auto_submitted" in r.getMessage())
+    assert f"answered={answered} total={total}" in line
+    assert f"all_answered={all_answered}" in line
+    assert f"status={status}" in line
+
+
+@pytest.mark.asyncio
+async def test_auto_submit_metadata_failure_never_blocks_finalize(real_answer_counts, monkeypatch):
+    completed = SimpleNamespace(started_at=NOW, completed_at=NOW, server_duration_seconds=60)
+    monkeypatch.setattr(
+        "app.services.assessment_expiry.CandidateService.submit_test",
+        AsyncMock(return_value=(completed, False, "", "IPIP-IPC")),
+    )
+    record = AsyncMock()
+    monkeypatch.setattr("app.services.assessment_expiry.record_session_event", record)
+    session = AsyncMock()
+    session.execute = AsyncMock(side_effect=RuntimeError("db down"))
+    candidate = SimpleNamespace(id=uuid4(), corporate_id=uuid4())
+
+    assert await finalize_one_expired(session, candidate=candidate, assessment_id=uuid4())
+    record.assert_awaited_once()
+
+
 @pytest.mark.asyncio
 async def test_module_timeout_inherits_portal_session_telemetry(monkeypatch):
     """Worker-written MODULE_TIMEOUT rows carry the session id + device telemetry."""

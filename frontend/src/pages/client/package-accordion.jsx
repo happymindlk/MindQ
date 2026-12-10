@@ -7,9 +7,15 @@ import DeadlineLabel from '../../features/package-schedule/deadline-label';
 import { formatPackageLabel } from '../../lib/format-package-label';
 
 /**
- * @param {{ pkg: object, open: boolean, onToggle: (id: string) => void, companyName: string }} props
+ * @param {{
+ *   pkg: object,
+ *   open: boolean,
+ *   onToggle: (id: string) => void,
+ *   companyName: string,
+ *   onReportRetried?: () => void,
+ * }} props
  */
-function PackageAccordion({ pkg, open, onToggle, companyName }) {
+function PackageAccordion({ pkg, open, onToggle, companyName, onReportRetried }) {
   const ratio = pkg.total_invited ? pkg.total_completed / pkg.total_invited : 0;
   const panelId = `package-panel-${pkg.id}`;
 
@@ -70,7 +76,7 @@ function PackageAccordion({ pkg, open, onToggle, companyName }) {
                 candidates={pkg.candidates}
               />
             </div>
-            <CandidateTable candidates={pkg.candidates} />
+            <CandidateTable candidates={pkg.candidates} onReportRetried={onReportRetried} />
           </div>
         </div>
       </div>

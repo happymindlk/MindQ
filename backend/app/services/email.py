@@ -281,6 +281,30 @@ _CODE_BOX_STYLE = (
 )
 
 
+_SUITE_PILL_STYLE = (
+    f"display:inline-block;{_NUMERIC_FONT}font-weight:600;color:#5B21B6;"
+    "background-color:#F5F3FF;border:1px solid #DDD6FE;padding:3px 10px;"
+    "border-radius:6px;line-height:1.5;white-space:normal;"
+)
+
+
+def _suite_name_pill(name: str | None) -> str:
+    """Render an assessment / suite name as a purple-tinted pill badge.
+
+    Email-client safe (inline styles only) so HR and candidates spot the
+    suite name at a glance.
+
+    Args:
+        name: Raw (unescaped) suite / package label. Blank falls back to
+            ``Assessment`` so the pill is never empty.
+
+    Returns:
+        Escaped ``<span>`` HTML.
+    """
+    label = html.escape((name or "").strip() or _ASSESSMENT_SUFFIX)
+    return f'<span style="{_SUITE_PILL_STYLE}">{label}</span>'
+
+
 _EMAIL_COMPANY_FOOTER = (
     "MindQ (Pvt) Ltd<br>"
     "Level 35, West Tower, World Trade Center,<br>"
@@ -574,7 +598,7 @@ def render_candidate_invite_html(
     """
     del candidate_name  # Body uses first_name only; keep arg for call-site compat.
     first_name = html.escape((candidate_first_name or "").strip() or "Candidate")
-    package_name = html.escape((package_title or "").strip() or "Assessment")
+    package_pill = _suite_name_pill(package_title)
     company = html.escape((corporate_name or "").strip() or "Your hiring organization")
     code = html.escape(access_code)
     link = html.escape(_assessment_invite_link(access_code, origin=origin))
@@ -593,7 +617,7 @@ def render_candidate_invite_html(
       <p style="{_BODY_STYLE}margin:0 0 20px;">
         Your hiring organization <strong style="color:#1F2937;">{company}</strong>
         has requested you to complete few assessments for the role of
-        <strong style="color:#1F2937;">{package_name}</strong>.
+        {package_pill}.
       </p>
       {deadline_line}
       <p style="{_BODY_STYLE}margin:0 0 8px;">Your access code:</p>
@@ -625,14 +649,14 @@ def render_hr_completion_html(
     """HTML alerting HR that a candidate finished and the report is ready."""
     greeting = html.escape((hr_name or "there").strip() or "there")
     cand = html.escape(candidate_name)
-    title = html.escape(format_package_label(package_title))
+    title = _suite_name_pill(format_package_label(package_title))
     email = html.escape(candidate_email)
     body = f"""
       <h1 style="{_HEADING_STYLE}">Candidate completed assessment</h1>
       <p style="{_BODY_STYLE}margin:0 0 20px;">
         Hello <strong style="color:#1F2937;">{greeting}</strong>,
         <strong style="color:#1F2937;">{cand}</strong> ({email}) has finished the
-        <strong style="color:#1F2937;">{title}</strong>.
+        {title}.
         Their report is ready to review and download from the HR Tracker.
       </p>
       <div style="margin:0 0 8px;padding:14px 16px;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;color:#4B5563;">
@@ -651,14 +675,14 @@ def render_candidate_nudge_html(
 ) -> str:
     """HTML reminder for an incomplete candidate."""
     name = html.escape(candidate_name or "there")
-    title = html.escape(format_package_label(package_title))
+    title = _suite_name_pill(format_package_label(package_title))
     code = html.escape(access_code)
     link = html.escape(_portal_link(access_code, origin=origin))
     body = f"""
       <h1 style="{_HEADING_STYLE}">Friendly reminder</h1>
       <p style="{_BODY_STYLE}margin:0 0 16px;">
         Hello <strong style="color:#1F2937;">{name}</strong>, please finish your
-        <strong style="color:#1F2937;">{title}</strong> when you can.
+        {title} when you can.
       </p>
       <div style="{_CODE_BOX_STYLE}">
         {code}
@@ -688,7 +712,9 @@ def render_package_share_html(
         Full HTML document for SES.
     """
     company = html.escape((corporate_name or "").strip() or "your team")
-    title = html.escape(format_package_label(package_title))
+    label_text = format_package_label(package_title)
+    title = html.escape(label_text)
+    title_pill = _suite_name_pill(label_text)
     code = html.escape(access_code)
     candidate_link = html.escape(candidate_portal_link(access_code, origin=origin))
     hr_link = html.escape(hr_portal_login_link(origin=origin))
@@ -703,7 +729,7 @@ def render_package_share_html(
     body_html = f"""
       <h1 style="{_HEADING_STYLE}">Your {title} is ready to share</h1>
       <p style="{_BODY_STYLE}margin:0 0 24px;">
-        Hello <strong style="color:#1F2937;">{company}</strong>, your {title} is live. Forward the candidate details below to applicants, and use the HR portal to track results.
+        Hello <strong style="color:#1F2937;">{company}</strong>, your {title_pill} is live. Forward the candidate details below to applicants, and use the HR portal to track results.
       </p>
 
       <div style="{section}">

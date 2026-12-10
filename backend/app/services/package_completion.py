@@ -120,16 +120,35 @@ def report_eligible(status: str, completed: int) -> bool:
     return status == "incomplete" and completed >= 1
 
 
+def all_questions_answered(answered: int | None, total: int | None) -> bool:
+    """True when every question in a module has a saved answer (e.g. 32/32)."""
+    try:
+        total_n = int(total or 0)
+        answered_n = int(answered or 0)
+    except (TypeError, ValueError):
+        return False
+    return total_n > 0 and answered_n >= total_n
+
+
 def module_display_status(
     progress: Any | None,
     close_time: datetime | None = None,
+    *,
+    answered: int | None = None,
+    total: int | None = None,
 ) -> ModuleDisplayStatus:
     """Per-module status for HR/Admin views.
+
+    A finalized attempt whose every question was answered is ``completed``
+    even when the timer (or package deadline) auto-submitted it: the
+    candidate simply waited instead of clicking Complete Assessment.
 
     Args:
         progress: ``CandidateProgress`` row (or a row-like object) or None.
         close_time: Package deadline; an untimed attempt finalized at the
             deadline renders as ``time_up``.
+        answered: Saved non-null answers for the module, when known.
+        total: Questions in the module, when known.
 
     Returns:
         ``completed``, ``time_up``, ``in_progress``, or ``not_started``.
@@ -138,6 +157,8 @@ def module_display_status(
         return "not_started"
     status = str(getattr(progress, "status", "") or "").upper()
     if status == COMPLETED:
+        if all_questions_answered(answered, total):
+            return "completed"
         if bool(getattr(progress, "overtime", False)):
             return "time_up"
         completed_at = _aware(getattr(progress, "completed_at", None))
@@ -241,14 +262,18 @@ def build_module_progress(
         out: list[ModuleProgress] = []
         for a in by_package.get(pkg_id, []):
             prog = progress_by_key.get((cand_id, a.id))
+            answered_n = int(answered.get((cand_id, a.id), 0) or 0)
+            total_n = int(getattr(a, "total_questions", 0) or 0)
             out.append(
                 ModuleProgress(
                     assessment_id=a.id,
                     title=a.title or "",
                     position=int(a.position or 0),
-                    status=module_display_status(prog, closes.get(pkg_id)),
-                    answered_questions=int(answered.get((cand_id, a.id), 0) or 0),
-                    total_questions=int(getattr(a, "total_questions", 0) or 0),
+                    status=module_display_status(
+                        prog, closes.get(pkg_id), answered=answered_n, total=total_n
+                    ),
+                    answered_questions=answered_n,
+                    total_questions=total_n,
                 )
             )
         modules[cand_id] = out

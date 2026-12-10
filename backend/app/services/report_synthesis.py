@@ -38,6 +38,7 @@ from app.services.instrument_results import (
     module_bar_percentage,
     position_band,
 )
+from app.services.package_completion import all_questions_answered
 from app.services.profiles import DerivedProfile
 from app.services.scoring import (
     ScoreResult,
@@ -461,17 +462,53 @@ def _finished_at_timer_deadline(prog: CandidateProgress) -> bool:
     return expires_at is not None and completed_at is not None and completed_at >= expires_at
 
 
-def _module_timed_out(prog: CandidateProgress | None, completeness: Mapping[str, Any] | None) -> bool:
+def _completeness_all_answered(completeness: Mapping[str, Any] | None) -> bool:
+    """True when a score-details completeness payload shows no unanswered item."""
+    if not isinstance(completeness, Mapping):
+        return False
+    try:
+        total = int(completeness.get("items_total") or 0)
+        answered = int(completeness.get("items_answered") or 0)
+    except (TypeError, ValueError):
+        return False
+    return total > 0 and answered >= total
+
+
+def _response_answer_counts(
+    assessment: Assessment, responses: Mapping[str, Any] | None
+) -> tuple[int, int]:
+    """``(answered, total)`` from saved non-null responses vs the question bank."""
+    questions = [q for q in (getattr(assessment, "questions", None) or []) if isinstance(q, Mapping)]
+    ids = {str(q.get("id")) for q in questions if q.get("id") is not None}
+    saved = responses or {}
+    answered = sum(1 for qid in ids if saved.get(qid) is not None)
+    return answered, len(questions)
+
+
+def _module_timed_out(
+    prog: CandidateProgress | None,
+    completeness: Mapping[str, Any] | None,
+    *,
+    answered: int | None = None,
+    total: int | None = None,
+) -> bool:
     """Detect timer expiry / partial submission for report rendering.
+
+    An auto-submitted attempt with every question answered (e.g. 32/32) is a
+    normal completion, never "Timed Out / Incomplete".
 
     Args:
         prog: Progress row (``overtime`` is set on expired submits).
         completeness: Score-details completeness payload when available.
+        answered: Saved non-null answers, when known.
+        total: Questions in the module, when known.
 
     Returns:
         True when the attempt should render as timed out / incomplete.
     """
     if prog is None:
+        return False
+    if _completeness_all_answered(completeness) or all_questions_answered(answered, total):
         return False
     if bool(getattr(prog, "overtime", False)):
         return True
@@ -573,6 +610,9 @@ def build_module_outcomes(
             else None,
             assessment.questions,
         )
+        answered_n, total_n = _response_answer_counts(
+            assessment, responses_by_assessment.get(assessment.id)
+        )
         if not released or not _is_attempt_finalized(status) or prog is None:
             outcomes.append(
                 ModuleOutcome(
@@ -584,7 +624,7 @@ def build_module_outcomes(
                     completed_at=getattr(prog, "completed_at", None) if prog is not None else None,
                     status=status,
                     scores_released=False,
-                    timed_out=_module_timed_out(prog, None),
+                    timed_out=_module_timed_out(prog, None, answered=answered_n, total=total_n),
                 )
             )
             continue
@@ -601,7 +641,7 @@ def build_module_outcomes(
         instrument = details.get("instrument")
         subscales = tuple(details.get("subscales") or ())
         completeness = _strip_timing(details.get("completeness"))
-        timed_out = _module_timed_out(prog, completeness)
+        timed_out = _module_timed_out(prog, completeness, answered=answered_n, total=total_n)
         # CogniCheck: total only — never send logic-area subscales to Gemini.
         if map_instrument_for_prompt(instrument, category) == "cognicheck":
             subscales = ()

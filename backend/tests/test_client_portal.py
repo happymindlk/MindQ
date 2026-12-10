@@ -368,11 +368,13 @@ async def test_get_client_dashboard_groups_and_scopes_by_tenant():
         # Per-candidate aggregates: one grouped query
         # (id, completed, technical avg, last completed_at, evaluated).
         _result(rows=[
-            (cand_done, 2, 82.5, datetime.now(timezone.utc), False),
+            (cand_done, 2, 82.5, datetime.now(timezone.utc) - timedelta(minutes=1), False),
             (cand_new, 0, None, None, False),
         ]),
         # Module progress: one combined query.
         _result(rows=[]),
+        # Report readiness: AI synthesis rows for report-eligible candidates.
+        _result(rows=[(cand_done, "ok", datetime.now(timezone.utc))]),
     ]
 
     out = await ClientPackageService.get_client_dashboard(db, corp_id)
@@ -392,6 +394,8 @@ async def test_get_client_dashboard_groups_and_scopes_by_tenant():
     assert rows[cand_done].status == "completed"
     assert rows[cand_done].raw_score == 82.5
     assert rows[cand_done].report_path == f"/client/candidates/{cand_done}"
+    assert rows[cand_done].report_status == "ready"
+    assert rows[cand_new].report_status is None
     # Deadline (30 Oct) has passed and Bob never started: Incomplete 0/2,
     # with no report because nothing was finalized.
     assert full.deadline_passed is True
@@ -463,6 +467,8 @@ async def test_get_client_dashboard_incomplete_after_deadline_has_report_and_mod
         _result(rows=[(cand_id, 5, None, None, False)]),
         _result(rows=_module_rows(cand_id, pkg_id, deadline, modules, progress,
                                   {m.id: 10 for m in modules[:4]} | {modules[4].id: 7})),
+        # Report readiness: no synthesis row yet.
+        _result(rows=[]),
     ]
 
     out = await ClientPackageService.get_client_dashboard(db, corp_id)
@@ -472,6 +478,8 @@ async def test_get_client_dashboard_incomplete_after_deadline_has_report_and_mod
     assert row.status == "incomplete"
     assert (row.completed_assessments, row.total_assessments) == (5, 7)
     assert row.report_available is True
+    # Deadline passed 2h ago and no synthesis landed: stalled → failed (Retry).
+    assert row.report_status == "failed"
     assert row.report_path == f"/client/candidates/{cand_id}"
     assert pkg.total_completed == 0 and pkg.total_incomplete == 1
     statuses = [m.status for m in row.assessments]

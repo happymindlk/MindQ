@@ -1,6 +1,7 @@
 import type { RunnerQuestion } from '../assessment-builder/api/library-api';
 import { resolveLikertLabels } from '../assessment-builder/types/question';
 import type { AnswerValue } from '../assessment-builder/types/telemetry';
+import { displayOptionText } from './option-label';
 
 interface RunnerQuestionInputProps {
   question: RunnerQuestion;
@@ -57,7 +58,7 @@ function ChoiceList({
               >
                 {isSelected && <span className={`bg-primary-fg ${multi ? 'h-2.5 w-2.5' : 'h-2 w-2 rounded-full'}`} />}
               </span>
-              {option}
+              <span className="min-w-0 wrap-break-word">{displayOptionText(option)}</span>
             </span>
           </button>
         );
@@ -75,12 +76,23 @@ export function RunnerQuestionInput(props: RunnerQuestionInputProps) {
       return <ChoiceList {...props} multi={false} />;
     case 'likert': {
       const labels = resolveLikertLabels(question.scale_labels, question.likert_label_1, question.likert_label_5);
-      const cols = labels.length >= 7 ? 'sm:grid-cols-7' : labels.length === 6 ? 'sm:grid-cols-6' : 'sm:grid-cols-5';
+      // Seven columns are too narrow below md for words like "Moderately":
+      // tablets get a 4 + 3 grid, desktops the full row with tighter spacing.
+      const dense = labels.length >= 7;
+      const cols = dense
+        ? 'sm:grid-cols-4 md:grid-cols-7 gap-1.5 md:gap-2'
+        : labels.length === 6
+          ? 'sm:grid-cols-6 gap-2'
+          : 'sm:grid-cols-5 gap-2';
+      const cardSpacing = dense ? 'sm:px-1.5 sm:py-2.5' : 'sm:px-2';
+      const labelSize = dense ? 'sm:text-sm md:text-[13px] md:leading-tight' : '';
+      const badgeSize = dense ? 'sm:h-8 sm:w-8' : '';
       return (
         <div
-          className={`mt-8 grid grid-cols-1 gap-2 ${cols}`}
+          className={`mt-8 grid grid-cols-1 ${cols}`}
           role="radiogroup"
           aria-label="Likert scale"
+          data-scale-points={labels.length}
         >
           {labels.map((label, i) => {
             const stored = question.scale_values?.[i];
@@ -95,7 +107,7 @@ export function RunnerQuestionInput(props: RunnerQuestionInputProps) {
                 aria-label={`${i + 1} of ${labels.length}: ${label}`}
                 disabled={disabled}
                 onClick={() => onChange(num)}
-                className={`flex items-center gap-3 rounded-md px-4 py-3 text-left text-base transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60 sm:flex-col sm:justify-start sm:gap-2 sm:px-2 sm:text-center ${
+                className={`flex min-w-0 items-center gap-3 rounded-md px-4 py-3 text-left text-base transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60 sm:flex-col sm:justify-start sm:gap-2 sm:text-center ${cardSpacing} ${
                   isSelected
                     ? 'border border-primary bg-primary/15 text-slate-900 dark:text-slate-100'
                     : 'border border-border bg-surface-raised text-slate-900 dark:text-slate-100 hover:border-primary/60'
@@ -103,13 +115,18 @@ export function RunnerQuestionInput(props: RunnerQuestionInputProps) {
               >
                 <span
                   aria-hidden
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-base font-semibold tabular-nums ${
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-base font-semibold tabular-nums ${badgeSize} ${
                     isSelected ? 'bg-primary text-primary-fg' : 'bg-canvas'
                   }`}
                 >
                   {num}
                 </span>
-                <span className="leading-snug">{label}</span>
+                <span
+                  data-likert-label
+                  className={`min-w-0 max-w-full leading-snug wrap-break-word hyphens-auto ${labelSize}`}
+                >
+                  {label}
+                </span>
               </button>
             );
           })}

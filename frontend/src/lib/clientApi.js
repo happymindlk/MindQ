@@ -89,13 +89,14 @@ async function clientRequest(path, fallback, { signal } = {}) {
   }
 }
 
-async function clientFetch(path, fallback) {
+async function clientFetch(path, fallback, { method = 'GET' } = {}) {
   const session = readClientSession();
   if (!session) throw new ClientAuthError();
   try {
     return await requestJson(
       `${API_BASE}${path}`,
       {
+        method,
         headers: {
           Authorization: `Bearer ${session.token}`,
         },
@@ -193,6 +194,20 @@ export const clientApi = {
     return clientFetch(
       `/api/v1/client/candidates/${encodeURIComponent(candidateId)}/report-data`,
       'Failed to load report data',
+    );
+  },
+
+  /**
+   * Re-queue AI synthesis for a failed or stalled report (idempotent).
+   *
+   * @param {string} candidateId
+   * @returns {Promise<{ report_status: 'generating' | 'ready' | 'failed' }>}
+   */
+  retryReport(candidateId) {
+    return clientFetch(
+      `/api/v1/client/candidates/${encodeURIComponent(candidateId)}/report/retry`,
+      'Could not retry report generation',
+      { method: 'POST' },
     );
   },
 
