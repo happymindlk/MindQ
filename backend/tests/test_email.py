@@ -577,3 +577,57 @@ def test_templates_append_assessment_package_without_doubling():
     assert "Analyst Assessment" in share
     assert "Package Assessment" not in share
     assert "Assessment Package" not in share
+
+
+_PILL_MARKERS = (
+    "font-weight:600;",
+    "color:#5B21B6;",
+    "background-color:#F5F3FF;",
+    "border:1px solid #DDD6FE;",
+    "padding:3px 10px;",
+    "border-radius:6px;",
+)
+
+
+def _pill_for(html_content: str, label: str) -> str:
+    """Return the pill <span> wrapping ``label`` (fails if absent)."""
+    import re
+
+    match = re.search(r'<span style="([^"]*)">' + re.escape(label) + "</span>", html_content)
+    assert match, f"no pill around {label!r}"
+    return match.group(1)
+
+
+@pytest.mark.parametrize(
+    ("key", "label"),
+    [
+        ("invite", "Backend Pack"),
+        ("nudge", "Backend Pack Assessment"),
+        ("hr_completion", "Backend Pack Assessment"),
+        ("package_share", "Backend Pack Assessment"),
+    ],
+)
+def test_suite_name_renders_as_highlighted_pill(key, label):
+    style = _pill_for(_all_templates()[key], label)
+    for marker in _PILL_MARKERS:
+        assert marker in style
+    assert "sans-serif" in style
+
+
+def test_suite_name_pill_escapes_and_falls_back():
+    hostile = render_candidate_invite_html(
+        candidate_name="Pat",
+        package_title="<b>x</b>",
+        access_code="HM-1",
+        corporate_name="Acme",
+    )
+    assert "<b>x</b>" not in hostile
+    _pill_for(hostile, "&lt;b&gt;x&lt;/b&gt;")
+
+    blank = render_candidate_invite_html(
+        candidate_name="Pat",
+        package_title="   ",
+        access_code="HM-1",
+        corporate_name="Acme",
+    )
+    _pill_for(blank, "Assessment")
