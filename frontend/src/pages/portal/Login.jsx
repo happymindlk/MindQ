@@ -204,7 +204,7 @@ function CandidateLogin({ initialAccessCode }) {
                 placeholder="e.g. HM-ABCDEF-1"
                 value={identity.accessCode}
                 onChange={(e) => login.updateField('accessCode', e.target.value)}
-                className="tabular-data"
+                className="tabular-input"
                 autoComplete="off"
                 disabled={loading}
                 required

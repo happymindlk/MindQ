@@ -15,11 +15,12 @@ function Harness() {
 }
 
 describe('OtpCodeInput', () => {
-  it('renders digits in Noto Sans with tabular numerals', () => {
+  it('renders digits in the sans font, semibold, with tabular numerals', () => {
     render(<Harness />);
     for (let index = 1; index <= 6; index += 1) {
       const box = screen.getByLabelText(`Digit ${index} of 6`);
-      expect(box.className).toContain("font-['Noto_Sans',sans-serif]");
+      expect(box.className).toContain('font-sans');
+      expect(box.className).toContain('font-semibold');
       expect(box.className).toContain('tabular-nums');
     }
   });

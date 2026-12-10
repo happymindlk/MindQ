@@ -69,7 +69,7 @@ export default function ClientLayout() {
             <KeepAliveOutlet patterns={CLIENT_KEEP_PATTERNS} />
           </RouteErrorBoundary>
         </main>
-        <PortalFooter />
+        <PortalFooter showLegalLinks={false} />
       </div>
     </ToastProvider>
   );

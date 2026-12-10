@@ -265,11 +265,19 @@ _BUTTON_STYLE = (
     "display:inline-block;padding:12px 20px;background:#7048E2;color:#FFFFFF;"
     "text-decoration:none;border-radius:8px;font-weight:700;font-size:14px;"
 )
+# Clean sans stack for codes, PINs and dates: email clients cannot load web
+# fonts, so this falls through to the reader's system UI font. Single quotes
+# only, because these strings sit inside style="..." attributes.
+_NUMERIC_FONT = (
+    "font-family:'Plus Jakarta Sans','Inter',-apple-system,BlinkMacSystemFont,"
+    "'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
+)
+_TABULAR = "font-variant-numeric:tabular-nums;font-feature-settings:'tnum';"
 _CODE_BOX_STYLE = (
     "margin:0 0 24px;padding:14px 16px;background:#F3F4F6;"
-    "border:1px solid #E5E7EB;border-radius:8px;"
-    "font-family:ui-monospace,Consolas,monospace;font-size:18px;"
-    "color:#1F2937;letter-spacing:0.06em;"
+    "border:1px solid #E5E7EB;border-radius:10px;"
+    f"{_NUMERIC_FONT}{_TABULAR}font-size:20px;font-weight:600;"
+    "color:#1F2937;letter-spacing:0.08em;"
 )
 
 
@@ -573,7 +581,8 @@ def render_candidate_invite_html(
     deadline_timestamp = html.escape(format_deadline_timestamp(close_time))
     deadline_line = (
         f'<p style="{_BODY_STYLE}margin:0 0 20px;">'
-        f"<strong style=\"color:#1F2937;\">Deadline:</strong> {deadline_timestamp}"
+        f"<strong style=\"color:#1F2937;\">Deadline:</strong> "
+        f'<span style="{_NUMERIC_FONT}{_TABULAR}font-weight:500;color:#1F2937;">{deadline_timestamp}</span>'
         f"</p>"
     )
     body = f"""
@@ -705,7 +714,7 @@ def render_package_share_html(
           <a href="{candidate_link}" style="color:#7048E2;">{candidate_link}</a>
         </p>
         <p style="font-size:12px;color:#4B5563;margin:0 0 4px;">PIN</p>
-        <p style="{mono}font-size:18px;color:#1F2937;letter-spacing:0.06em;margin:0;">{code}</p>
+        <p style="{_NUMERIC_FONT}{_TABULAR}font-size:20px;font-weight:600;color:#1F2937;letter-spacing:0.08em;margin:0;">{code}</p>
       </div>
 
       <div style="{section}">
@@ -748,8 +757,8 @@ def render_universal_otp_html(portal_name: str, otp: str) -> str:
       <p style="{_BODY_STYLE}margin:0 0 20px;">
         To access the <strong style="color:#1F2937;">{portal}</strong>, please use the verification code below. The code will expire in 5 minutes.
       </p>
-      <div style="margin:0 0 24px;padding:20px 16px;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:8px;text-align:center;">
-        <span style="font-family:ui-monospace,'Cascadia Mono',Consolas,monospace;font-size:36px;font-weight:700;letter-spacing:8px;color:#1F2937;">{code}</span>
+      <div style="margin:0 0 24px;padding:20px 16px;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:12px;text-align:center;">
+        <span style="{_NUMERIC_FONT}{_TABULAR}font-size:30px;font-weight:600;letter-spacing:0.18em;padding-left:0.18em;line-height:1.2;color:#1F2937;">{code}</span>
       </div>
       <p style="font-size:13px;line-height:1.5;color:#4B5563;margin:0 0 24px;">If you did not request this code, you can ignore this email.</p>
       <p style="{_MUTED_STYLE}margin:0;padding-top:16px;border-top:1px solid #E5E7EB;">

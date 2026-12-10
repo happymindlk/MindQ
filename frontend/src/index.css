@@ -115,6 +115,15 @@
     @apply font-mono tabular-nums;
   }
 
+  /* Codes typed into login forms: sans, equal-width digits, light tracking. */
+  .tabular-input {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+    font-weight: 500;
+    letter-spacing: 0.04em;
+  }
+
   .metric-label {
     @apply text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400;
   }
