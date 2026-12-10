@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { invalidateQuery } from '../../lib/query-cache';
-import { CLIENT_DASHBOARD_KEY, useClientDashboard } from './use-client-dashboard';
+import {
+  CLIENT_DASHBOARD_KEY,
+  DASHBOARD_REPORT_POLL_BUDGET_MS,
+  DASHBOARD_REPORT_POLL_MS,
+  useClientDashboard,
+} from './use-client-dashboard';
 
 const getDashboard = vi.fn();
 
@@ -88,5 +93,76 @@ describe('useClientDashboard search URL state', () => {
     await waitFor(() => expect(result.current.dash.loading).toBe(false));
     const p2 = result.current.dash.packages.find((p) => p.id === 'p2');
     expect(p2.close_time).toBeNull();
+  });
+});
+
+describe('useClientDashboard report readiness polling', () => {
+  const withStatus = (status) => ({
+    ...PAYLOAD,
+    packages: [
+      {
+        ...PAYLOAD.packages[0],
+        candidates: [{ id: 'c1', name: 'Ada', email: 'a@x.test', report_status: status }],
+      },
+    ],
+  });
+
+  function renderDash() {
+    const wrapper = ({ children }) => (
+      <MemoryRouter initialEntries={['/client/dashboard']}>{children}</MemoryRouter>
+    );
+    return renderHook(() => useClientDashboard(), { wrapper });
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('refreshes while a report is generating and stops once it is ready', async () => {
+    vi.useFakeTimers();
+    getDashboard
+      .mockResolvedValueOnce(withStatus('generating'))
+      .mockResolvedValueOnce(withStatus('ready'));
+    const { result } = renderDash();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(getDashboard).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DASHBOARD_REPORT_POLL_MS);
+    });
+    expect(getDashboard).toHaveBeenCalledTimes(2);
+    expect(result.current.packages[0].candidates[0].report_status).toBe('ready');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DASHBOARD_REPORT_POLL_MS * 4);
+    });
+    expect(getDashboard).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not poll when nothing is generating', async () => {
+    vi.useFakeTimers();
+    getDashboard.mockResolvedValue(withStatus('ready'));
+    renderDash();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DASHBOARD_REPORT_POLL_MS * 4);
+    });
+    expect(getDashboard).toHaveBeenCalledTimes(1);
+  });
+
+  it('caps auto-refresh at the poll budget', async () => {
+    vi.useFakeTimers();
+    getDashboard.mockResolvedValue(withStatus('generating'));
+    renderDash();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DASHBOARD_REPORT_POLL_BUDGET_MS * 2);
+    });
+    expect(getDashboard).toHaveBeenCalledTimes(
+      1 + DASHBOARD_REPORT_POLL_BUDGET_MS / DASHBOARD_REPORT_POLL_MS,
+    );
   });
 });
