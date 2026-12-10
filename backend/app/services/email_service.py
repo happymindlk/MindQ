@@ -150,6 +150,7 @@ class EmailService:
         candidate_email: str,
         package_title: str,
         hr_name: str | None = None,
+        candidate_id: object | None = None,
     ) -> bool:
         """Notify HR that a candidate finished and the report is ready.
 
@@ -159,6 +160,7 @@ class EmailService:
             candidate_email: Completed candidate email.
             package_title: Package title.
             hr_name: Optional greeting name.
+            candidate_id: Candidate UUID for the "View report" deep link.
 
         Returns:
             True when SES accepted the message; False when unconfigured or failed.
@@ -170,6 +172,7 @@ class EmailService:
             candidate_name=candidate_name,
             package_title=package_title,
             candidate_email=candidate_email,
+            candidate_id=candidate_id,
         )
         clean_hr_email = clean_recipient_email(hr_email)
         result = await send_transactional_email_async(
