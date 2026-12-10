@@ -254,6 +254,36 @@ def hr_portal_login_link(*, origin: str | None = None) -> str:
     return f"{base}/client/login"
 
 
+def hr_dashboard_link(*, origin: str | None = None) -> str:
+    """Absolute URL of the HR client portal dashboard (candidate tracker).
+
+    Args:
+        origin: Optional absolute frontend origin; defaults to ``frontend_origin()``.
+
+    Returns:
+        ``{FRONTEND}/client/dashboard``.
+    """
+    base = (origin or frontend_origin()).rstrip("/")
+    return f"{base}/client/dashboard"
+
+
+def hr_candidate_report_link(candidate_id: object, *, origin: str | None = None) -> str:
+    """Absolute URL of one candidate's report in the HR client portal.
+
+    Signed-out HR users are sent to ``/client/login`` and returned here after
+    sign-in (the client route keeps the requested path).
+
+    Args:
+        candidate_id: Candidate UUID (or its string form).
+        origin: Optional absolute frontend origin; defaults to ``frontend_origin()``.
+
+    Returns:
+        ``{FRONTEND}/client/candidates/{candidate_id}``.
+    """
+    base = (origin or frontend_origin()).rstrip("/")
+    return f"{base}/client/candidates/{quote(str(candidate_id))}"
+
+
 # ---------------------------------------------------------------------------
 # Light-theme email shell (white card on a light-gray wrapper, MindQ logo)
 # ---------------------------------------------------------------------------
@@ -652,25 +682,52 @@ def render_hr_completion_html(
     candidate_name: str,
     package_title: str,
     candidate_email: str,
+    candidate_id: object | None = None,
+    origin: str | None = None,
 ) -> str:
-    """HTML alerting HR that a candidate finished and the report is ready."""
+    """HTML alerting HR that a candidate finished and the report is ready.
+
+    Args:
+        hr_name: Optional greeting name (usually the company name).
+        candidate_name: Completed candidate's name.
+        package_title: Package title, rendered as the suite-name pill.
+        candidate_email: Completed candidate's email.
+        candidate_id: Candidate UUID. When set, the CTA deep-links to the
+            candidate's report in the HR portal; otherwise to the HR dashboard.
+        origin: Optional absolute frontend origin for links.
+
+    Returns:
+        Full HTML email document string.
+    """
     greeting = html.escape((hr_name or "there").strip() or "there")
     cand = html.escape(candidate_name)
     title = _suite_name_pill(format_package_label(package_title))
     email = html.escape(candidate_email)
+    dashboard_link = html.escape(hr_dashboard_link(origin=origin))
+    if candidate_id is not None:
+        cta_link = html.escape(hr_candidate_report_link(candidate_id, origin=origin))
+        cta_label = "View report"
+    else:
+        cta_link = dashboard_link
+        cta_label = "Open HR dashboard"
     body = f"""
       <h1 style="{_HEADING_STYLE}">Candidate completed assessment</h1>
       <p style="{_BODY_STYLE}margin:0 0 20px;">
         Hello <strong style="color:#1F2937;">{greeting}</strong>,
         <strong style="color:#1F2937;">{cand}</strong> ({email}) has finished the
         {title}.
-        Their report is ready to review and download from the HR Tracker.
+        Their report is ready to review and download from the HR portal.
       </p>
-      <div style="margin:0 0 8px;padding:14px 16px;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;color:#4B5563;">
-        Open <strong style="color:#1F2937;">MindQ → HR Tracker</strong> and download the report for this candidate.
-      </div>
-      <p style="{_MUTED_STYLE}margin-top:28px;">This is an automated notification from MindQ.</p>"""
-    return _light_email_shell(body)
+      <a href="{cta_link}" style="{_BUTTON_STYLE}">
+        {cta_label}
+      </a>
+      <p style="font-size:13px;line-height:1.55;color:#4B5563;margin:16px 0 0;">
+        Or open the <a href="{dashboard_link}" style="color:#7048E2;font-weight:600;">HR dashboard</a>
+        to track every candidate.
+      </p>
+      <p style="{_MUTED_STYLE}margin-top:28px;">If the button doesn't work, paste this link into your browser:<br>{cta_link}</p>
+      <p style="{_MUTED_STYLE}margin-top:12px;">This is an automated notification from MindQ.</p>"""
+    return _light_email_shell(body, origin=origin)
 
 
 def render_candidate_nudge_html(
