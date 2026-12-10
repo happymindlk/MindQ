@@ -65,7 +65,7 @@ export default function OtpCodeInput({
             autoFocus={index === 0}
             aria-label={`Digit ${index + 1} of ${OTP_LENGTH}`}
             aria-invalid={invalid || undefined}
-            className={`h-12 min-w-0 flex-1 rounded-md border bg-canvas text-center font-['Noto_Sans',sans-serif] text-lg tabular-nums text-foreground caret-primary selection:bg-primary/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:border-primary disabled:opacity-50 ${
+            className={`h-12 min-w-0 flex-1 rounded-md border bg-canvas text-center font-sans text-xl font-semibold tracking-[0.02em] tabular-nums text-foreground caret-primary selection:bg-primary/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:border-primary disabled:opacity-50 ${
               invalid ? 'border-danger' : 'border-border'
             }`}
             onChange={(event) => {

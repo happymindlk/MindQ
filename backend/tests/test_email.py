@@ -422,9 +422,12 @@ def test_universal_otp_is_prominent_escaped_and_time_boxed():
         "please use the verification code below. "
         "The code will expire in 5 minutes." in html_content
     )
-    assert "font-size:36px" in html_content
-    assert "letter-spacing:8px" in html_content
-    assert "ui-monospace" in html_content
+    assert "font-size:30px" in html_content
+    assert "font-weight:600" in html_content
+    assert "letter-spacing:0.18em" in html_content
+    assert "tabular-nums" in html_content
+    assert "'Plus Jakarta Sans'" in html_content
+    assert "monospace" not in html_content
     assert "mailto:support@mindqtalent.com" in html_content
     assert "support@mindqtalent.com" in html_content
 
