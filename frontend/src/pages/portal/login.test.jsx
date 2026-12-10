@@ -126,7 +126,7 @@ describe('portal OTP verification step', () => {
     const boxes = digitBoxes();
     expect(boxes).toHaveLength(6);
     for (const box of boxes) {
-      expect(box.className).toMatch(/Noto_Sans/);
+      expect(box.className).toMatch(/\bfont-sans\b/);
       expect(box.className).toMatch(/tabular-nums/);
     }
     const verify = screen.getByRole('button', { name: /verify and continue/i });
