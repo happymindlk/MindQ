@@ -288,6 +288,13 @@ _SUITE_PILL_STYLE = (
 )
 
 
+_SUITE_HEADING_STYLE = "font-weight:700;color:#5B21B6;"
+"""Bold brand-purple suite name inside an email ``<h1>``.
+
+Explicit weight so clients that reset heading weight still show the name in bold.
+"""
+
+
 def _suite_name_pill(name: str | None) -> str:
     """Render an assessment / suite name as a purple-tinted pill badge.
 
@@ -727,7 +734,7 @@ def render_package_share_html(
         "text-decoration:none;border-radius:8px;font-weight:700;font-size:13px;"
     )
     body_html = f"""
-      <h1 style="{_HEADING_STYLE}">Your {title} is ready to share</h1>
+      <h1 style="{_HEADING_STYLE}">Your <strong style="{_SUITE_HEADING_STYLE}">{title}</strong> is ready to share</h1>
       <p style="{_BODY_STYLE}margin:0 0 24px;">
         Hello <strong style="color:#1F2937;">{company}</strong>, your {title_pill} is live. Forward the candidate details below to applicants, and use the HR portal to track results.
       </p>

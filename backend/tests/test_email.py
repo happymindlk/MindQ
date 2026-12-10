@@ -631,3 +631,16 @@ def test_suite_name_pill_escapes_and_falls_back():
         corporate_name="Acme",
     )
     _pill_for(blank, "Assessment")
+
+
+def test_hr_invite_heading_suite_name_is_bold():
+    share = render_package_share_html(
+        corporate_name="Acme",
+        package_title="<i>Backend</i> Pack",
+        access_code="HM-1",
+    )
+    assert (
+        '<h1 style="font-size:22px;margin:0 0 12px;color:#1F2937;">Your '
+        '<strong style="font-weight:700;color:#5B21B6;">'
+        "&lt;i&gt;Backend&lt;/i&gt; Pack Assessment</strong> is ready to share</h1>"
+    ) in share
