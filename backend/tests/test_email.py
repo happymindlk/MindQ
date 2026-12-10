@@ -577,3 +577,121 @@ def test_templates_append_assessment_package_without_doubling():
     assert "Analyst Assessment" in share
     assert "Package Assessment" not in share
     assert "Assessment Package" not in share
+
+
+_PILL_MARKERS = (
+    "font-weight:600;",
+    "color:#5B21B6;",
+    "background-color:#F5F3FF;",
+    "border:1px solid #DDD6FE;",
+    "padding:3px 10px;",
+    "border-radius:6px;",
+)
+
+
+def _pill_for(html_content: str, label: str) -> str:
+    """Return the pill <span> wrapping ``label`` (fails if absent)."""
+    import re
+
+    match = re.search(r'<span style="([^"]*)">' + re.escape(label) + "</span>", html_content)
+    assert match, f"no pill around {label!r}"
+    return match.group(1)
+
+
+@pytest.mark.parametrize(
+    ("key", "label"),
+    [
+        ("invite", "Backend Pack"),
+        ("nudge", "Backend Pack Assessment"),
+        ("hr_completion", "Backend Pack Assessment"),
+        ("package_share", "Backend Pack Assessment"),
+    ],
+)
+def test_suite_name_renders_as_highlighted_pill(key, label):
+    style = _pill_for(_all_templates()[key], label)
+    for marker in _PILL_MARKERS:
+        assert marker in style
+    assert "sans-serif" in style
+
+
+def test_suite_name_pill_escapes_and_falls_back():
+    hostile = render_candidate_invite_html(
+        candidate_name="Pat",
+        package_title="<b>x</b>",
+        access_code="HM-1",
+        corporate_name="Acme",
+    )
+    assert "<b>x</b>" not in hostile
+    _pill_for(hostile, "&lt;b&gt;x&lt;/b&gt;")
+
+    blank = render_candidate_invite_html(
+        candidate_name="Pat",
+        package_title="   ",
+        access_code="HM-1",
+        corporate_name="Acme",
+    )
+    _pill_for(blank, "Assessment")
+
+
+def test_hr_invite_heading_suite_name_is_bold():
+    share = render_package_share_html(
+        corporate_name="Acme",
+        package_title="<i>Backend</i> Pack",
+        access_code="HM-1",
+    )
+    assert (
+        '<h1 style="font-size:22px;margin:0 0 12px;color:#1F2937;">Your '
+        '<strong style="font-weight:700;color:#5B21B6;">'
+        "&lt;i&gt;Backend&lt;/i&gt; Pack Assessment</strong> is ready to share</h1>"
+    ) in share
+
+
+def test_hr_completion_links_to_candidate_report_and_dashboard():
+    candidate_id = "3f2b6c1e-0000-4000-8000-000000000001"
+    html_body = render_hr_completion_html(
+        hr_name="Acme",
+        candidate_name="Pat Lee",
+        package_title="Backend Pack",
+        candidate_email="pat@example.com",
+        candidate_id=candidate_id,
+        origin="https://qa.example.test/",
+    )
+    report = f"https://qa.example.test/client/candidates/{candidate_id}"
+    assert f'<a href="{report}" style="display:inline-block;' in html_body
+    assert "View report" in html_body
+    assert 'href="https://qa.example.test/client/dashboard"' in html_body
+    assert f"paste this link into your browser:<br>{report}" in html_body
+
+
+def test_hr_completion_without_candidate_id_falls_back_to_dashboard():
+    html_body = render_hr_completion_html(
+        hr_name="Acme",
+        candidate_name="Pat Lee",
+        package_title="Backend Pack",
+        candidate_email="pat@example.com",
+        origin="https://qa.example.test",
+    )
+    assert "View report" not in html_body
+    assert "Open HR dashboard" in html_body
+    assert "/client/candidates/" not in html_body
+
+
+@pytest.mark.asyncio
+async def test_send_hr_completion_email_passes_report_deep_link(monkeypatch):
+    captured: dict[str, str] = {}
+
+    async def fake_send(to, subject, html_body, **_kwargs):
+        captured["html"] = html_body
+        return "msg-1"
+
+    monkeypatch.setattr(
+        "app.services.email_service.send_transactional_email_async", fake_send
+    )
+    assert await EmailService.send_hr_completion_email(
+        "hr@acme.com",
+        candidate_name="Pat",
+        candidate_email="pat@example.com",
+        package_title="Backend Pack",
+        candidate_id="abc-123",
+    )
+    assert "/client/candidates/abc-123" in captured["html"]

@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.mindq_report import ReportStatus
 from app.schemas.package_builder import QuestionType
 from app.schemas.question_payload import (
     DEFAULT_CONFIDENTIALITY_NOTICE_TEXT,
@@ -315,6 +316,8 @@ class ClientDashboardCandidate(BaseModel):
     completed_assessments: int = 0
     total_assessments: int = 0
     report_available: bool = False
+    # ``generating`` | ``ready`` | ``failed``; None while no report is available.
+    report_status: ReportStatus | None = None
     report_path: str | None = None
     assessments: list[CandidateModuleProgress] = Field(default_factory=list)
 

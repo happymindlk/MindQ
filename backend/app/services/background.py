@@ -232,6 +232,7 @@ async def notify_hr_if_package_complete(candidate_id: UUID) -> None:
                     candidate_email=candidate.email,
                     package_title=package.title if package else "assessment package",
                     hr_name=corporate.name,
+                    candidate_id=candidate.id,
                 )
             finally:
                 if not sent:

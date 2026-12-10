@@ -61,6 +61,7 @@ from app.schemas.question_payload import (
     DEFAULT_TOP_DISCLAIMER_TEXT,
 )
 from app.services.jd_scoring import EVAL_STATUS_OK, evaluation_is_ok
+from app.services.report_readiness import ReadinessInput, load_dashboard_report_statuses
 from app.services.package_completion import (
     candidate_completion,
     deadline_passed,
@@ -1871,6 +1872,8 @@ class ClientPackageService:
         by_package: dict[UUID, list[ClientDashboardCandidate]] = {
             pid: [] for pid in package_ids
         }
+        package_by_id = {p.id: p for p in packages}
+        computed: list[tuple[Any, str, int, int, bool]] = []
         for cand in candidates:
             total = agg.total_for(cand)
             completed = agg.completed.get(cand.id, 0)
@@ -1881,7 +1884,21 @@ class ClientPackageService:
                 deadline_passed=closed.get(cand.package_id, False),
                 has_running_timer=modules.has_running_timer(cand.id),
             )
-            ready = report_eligible(status, completed)
+            computed.append((cand, status, completed, total, report_eligible(status, completed)))
+
+        readiness = await load_dashboard_report_statuses(
+            session,
+            [
+                ReadinessInput(
+                    candidate=cand,
+                    package=package_by_id.get(cand.package_id),
+                    report_available=ready,
+                )
+                for cand, _status, _done, _total, ready in computed
+            ],
+            last_completed=agg.completed_at,
+        )
+        for cand, status, completed, total, ready in computed:
             by_package[cand.package_id].append(
                 ClientDashboardCandidate(
                     candidate_id=cand.id,
@@ -1892,6 +1909,7 @@ class ClientPackageService:
                     completed_assessments=completed,
                     total_assessments=total,
                     report_available=ready,
+                    report_status=readiness.get(cand.id),
                     report_path=f"/client/candidates/{cand.id}" if ready else None,
                     assessments=[m.as_dict() for m in modules.for_candidate(cand.id)],
                 )

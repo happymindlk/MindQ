@@ -107,6 +107,46 @@ def test_untimed_module_finished_at_deadline_is_time_up():
     assert module_display_status(_prog(completed_at=close - timedelta(hours=1)), close) == "completed"
 
 
+# --- 32/32 auto-submit ------------------------------------------------------
+
+
+def test_fully_answered_timer_auto_submit_is_completed():
+    """Candidate answered 32/32 and waited for the timer: Completed, not Time up."""
+    expires = NOW - timedelta(minutes=10)
+    swept = _prog(completed_at=expires, expires_at=expires)
+    late = _prog(completed_at=NOW, expires_at=expires, overtime=True)
+    assert module_display_status(swept, answered=32, total=32) == "completed"
+    assert module_display_status(late, answered=32, total=32) == "completed"
+    assert module_display_status(swept, answered=33, total=32) == "completed"
+
+
+def test_partially_answered_timer_auto_submit_stays_time_up():
+    expires = NOW - timedelta(minutes=10)
+    swept = _prog(completed_at=expires, expires_at=expires)
+    assert module_display_status(swept, answered=20, total=32) == "time_up"
+    assert module_display_status(swept, answered=0, total=0) == "time_up"
+    assert module_display_status(swept, answered=None, total=None) == "time_up"
+
+
+def test_fully_answered_untimed_module_at_package_deadline_is_completed():
+    close = NOW - timedelta(hours=1)
+    assert module_display_status(_prog(completed_at=close), close, answered=10, total=10) == "completed"
+    assert module_display_status(_prog(completed_at=close), close, answered=9, total=10) == "time_up"
+
+
+def test_answered_counts_never_promote_unfinalized_attempts():
+    assert module_display_status(_prog("IN_PROGRESS"), answered=32, total=32) == "in_progress"
+    assert module_display_status(None, answered=32, total=32) == "not_started"
+
+
+def test_all_modules_auto_submitted_makes_candidate_completed():
+    """Overall status: every module finalized by the timer → Completed, never Incomplete."""
+    assert (
+        candidate_completion(completed=3, total=3, logged_in=True, deadline_passed=True)
+        == "completed"
+    )
+
+
 def test_is_running_timer():
     assert is_running_timer(_prog("IN_PROGRESS", expires_at=NOW + timedelta(minutes=1)), NOW)
     assert not is_running_timer(_prog("IN_PROGRESS", expires_at=NOW - timedelta(minutes=1)), NOW)

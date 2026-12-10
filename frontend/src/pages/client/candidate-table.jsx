@@ -1,21 +1,16 @@
 import React, { Fragment, memo, useCallback, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ChevronDown, FileText, Users } from 'lucide-react';
+import { ChevronDown, Users } from 'lucide-react';
 import ClientStatusBadge from './client-status-badge';
+import ReportAction from './report-action';
 import ModuleProgressList from '../../features/candidate-progress/module-progress-list';
-import {
-  REPORT_PENDING_HINT,
-  isReportReady,
-} from '../../features/mindq-report/report-readiness';
 import { completionLabel } from '../../lib/completion-labels';
 
 function formatScore(score) {
   return score == null ? '—' : `${Number(score).toFixed(1)}%`;
 }
 
-/** @param {{ candidates: Array<object> }} props */
-function CandidateTable({ candidates }) {
-  const navigate = useNavigate();
+/** @param {{ candidates: Array<object>, onReportRetried?: () => void }} props */
+function CandidateTable({ candidates, onReportRetried }) {
   const showScore = candidates.some((c) => c.raw_score != null);
   const [expanded, setExpanded] = useState(() => new Set());
   const toggle = useCallback((id) => {
@@ -58,7 +53,6 @@ function CandidateTable({ candidates }) {
         </thead>
         <tbody className="divide-y divide-border">
           {candidates.map((c) => {
-            const ready = isReportReady(c);
             const modules = c.assessments ?? [];
             const open = expanded.has(c.candidate_id);
             const detailsId = `candidate-modules-${c.candidate_id}`;
@@ -100,16 +94,7 @@ function CandidateTable({ candidates }) {
                     </td>
                   )}
                   <td className="px-4 py-2.5 text-right">
-                    <button
-                      type="button"
-                      disabled={!ready}
-                      onClick={() => navigate(c.report_path || `/client/candidates/${c.candidate_id}`)}
-                      title={ready ? 'Open MindQ Report' : REPORT_PENDING_HINT}
-                      className="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-primary-text transition-colors hover:bg-primary/10 active:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:bg-transparent disabled:text-muted"
-                    >
-                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                      View Report
-                    </button>
+                    <ReportAction candidate={c} onRetried={onReportRetried} />
                   </td>
                 </tr>
                 {open && (

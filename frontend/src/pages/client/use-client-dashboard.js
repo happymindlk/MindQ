@@ -1,10 +1,48 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useCachedQuery } from '../../hooks/use-cached-query';
 import { useQueryParam } from '../../hooks/use-query-param';
 import { clientApi } from '../../lib/clientApi';
 
 /** Cache key for the HR client portal dashboard payload. */
 export const CLIENT_DASHBOARD_KEY = 'client:dashboard';
+
+/** Dashboard refresh cadence while any report is still generating. */
+export const DASHBOARD_REPORT_POLL_MS = 5000;
+/** Stop auto-refreshing after this long; the backend flips stalls to `failed`. */
+export const DASHBOARD_REPORT_POLL_BUDGET_MS = 3 * 60 * 1000;
+
+/**
+ * Re-fetch the dashboard while a report is generating so View Report lights
+ * up without a hard refresh. Paused while the tab is hidden (not counted
+ * against the budget); the budget resets whenever generation stops.
+ *
+ * @param {boolean} active
+ * @param {() => Promise<void>} reload
+ * @returns {() => void} Resets the poll budget (e.g. after a manual Retry).
+ */
+function useDashboardReportPolling(active, reload) {
+  const waitedRef = useRef(0);
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+
+  useEffect(() => {
+    if (!active) {
+      waitedRef.current = 0;
+      return undefined;
+    }
+    const id = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (waitedRef.current >= DASHBOARD_REPORT_POLL_BUDGET_MS) return;
+      waitedRef.current += DASHBOARD_REPORT_POLL_MS;
+      void reloadRef.current();
+    }, DASHBOARD_REPORT_POLL_MS);
+    return () => clearInterval(id);
+  }, [active]);
+
+  return useCallback(() => {
+    waitedRef.current = 0;
+  }, []);
+}
 
 /**
  * Loads `GET /client/dashboard` and exposes a memoized, search-filtered view.
@@ -24,6 +62,19 @@ export function useClientDashboard() {
     reload,
   } = useCachedQuery(CLIENT_DASHBOARD_KEY, fetcher);
   const [search, setSearch] = useQueryParam('q');
+
+  const anyGenerating = useMemo(
+    () =>
+      (data?.packages ?? []).some((pkg) =>
+        (pkg.candidates ?? []).some((c) => c.report_status === 'generating'),
+      ),
+    [data],
+  );
+  const resetReportPolling = useDashboardReportPolling(anyGenerating, reload);
+  const refetch = useCallback(async () => {
+    resetReportPolling();
+    await reload();
+  }, [reload, resetReportPolling]);
 
   const packages = useMemo(() => {
     const all = data?.packages ?? [];
@@ -59,6 +110,6 @@ export function useClientDashboard() {
     error,
     search,
     setSearch,
-    refetch: reload,
+    refetch,
   };
 }

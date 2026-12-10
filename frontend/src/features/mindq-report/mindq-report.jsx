@@ -351,8 +351,45 @@ function toViewModel(data) {
   };
 }
 
-/** @param {{ group: CategoryGroup }} props */
-function CategoryBreakdown({ group }) {
+/**
+ * On-screen notice when the AI synthesis stalled or failed. Deterministic
+ * scores stay visible; Retry re-queues synthesis unless the budget is spent.
+ * Hidden in print and never passed by the PDF export.
+ *
+ * @param {{
+ *   status: 'stalled' | 'failed',
+ *   capped: boolean,
+ *   onRetry?: () => void,
+ *   retrying: boolean,
+ *   error?: string | null,
+ * }} props
+ */
+function NarrativeStatusNotice({ status, capped, onRetry, retrying, error }) {
+  const title = capped
+    ? 'Report generation failed'
+    : status === 'stalled'
+      ? 'The AI summary is taking longer than expected'
+      : "The AI summary couldn't be generated";
+  const body = capped
+    ? 'Please contact support. Scores below are complete.'
+    : 'Scores below are complete. Retry to generate the competency insights, strengths and areas to explore.';
+  return (
+    <div className="mq-narrative-notice" role="alert">
+      <div>
+        <p className="mq-narrative-notice-title">{title}</p>
+        <p>{error || body}</p>
+      </div>
+      {!capped && onRetry && (
+        <button type="button" className="mq-narrative-retry" onClick={onRetry} disabled={retrying}>
+          {retrying ? 'Retrying…' : 'Retry'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** @param {{ group: CategoryGroup, narrativeLoading?: boolean }} props */
+function CategoryBreakdown({ group, narrativeLoading = false }) {
   return (
     <article className={`mq-group ${KEEP_TOGETHER}`} data-pdf-block>
       <div className="mq-group-head">
@@ -397,7 +434,15 @@ function CategoryBreakdown({ group }) {
                 })}
               </ul>
             )}
-            {row.summary && <p className="mq-score-summary">{row.summary}</p>}
+            {row.summary ? (
+              <p className="mq-score-summary">{row.summary}</p>
+            ) : (
+              narrativeLoading &&
+              !row.withheld &&
+              !row.notStarted && (
+                <NarrativeSkeleton lines={2} label={`Generating insight for ${row.assessmentName}`} />
+              )
+            )}
             {row.statusNote && <p className="mq-status-note">{row.statusNote}</p>}
           </li>
         ))}
@@ -417,11 +462,30 @@ function CategoryBreakdown({ group }) {
  * - `data-pdf-row` elements are safe cut points inside oversized blocks.
  * - `data-pdf-footer` is repeated at the bottom of every page.
  *
- * @param {{ data: Record<string, any> | null | undefined, logoSrc?: string | null, narrativeLoading?: boolean }} props
+ * @param {{
+ *   data: Record<string, any> | null | undefined,
+ *   logoSrc?: string | null,
+ *   narrativeLoading?: boolean,
+ *   narrativeStatus?: 'generating' | 'ready' | 'failed' | 'stalled' | null,
+ *   synthesisCapped?: boolean,
+ *   onRetryNarrative?: () => void,
+ *   retryingNarrative?: boolean,
+ *   retryNarrativeError?: string | null,
+ * }} props
  *   `logoSrc` overrides the client logo URL (PDF export passes an inlined data URL).
  *   `narrativeLoading` shows shimmer placeholders for AI sections still generating.
+ *   `narrativeStatus` `stalled` / `failed` shows an on-screen Retry notice.
  */
-export default function MindQReport({ data, logoSrc, narrativeLoading = false }) {
+export default function MindQReport({
+  data,
+  logoSrc,
+  narrativeLoading = false,
+  narrativeStatus = null,
+  synthesisCapped = false,
+  onRetryNarrative,
+  retryingNarrative = false,
+  retryNarrativeError = null,
+}) {
   if (!data) return null;
   const vm = toViewModel(data);
   const logo = safeLogoUrl(logoSrc ?? data.company_logo_url);
@@ -509,22 +573,41 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
             </section>
           </div>
 
+          {(narrativeStatus === 'stalled' || narrativeStatus === 'failed') &&
+            (onRetryNarrative || synthesisCapped) && (
+              <NarrativeStatusNotice
+                status={narrativeStatus}
+                capped={synthesisCapped}
+                onRetry={onRetryNarrative}
+                retrying={retryingNarrative}
+                error={retryNarrativeError}
+              />
+            )}
+
           <section className="mq-section competency-section" aria-label="Competency Breakdown">
             {firstGroup ? (
               <>
                 {/* Title travels with the first group so it is never orphaned at a page end. */}
                 <div className={KEEP_TOGETHER} data-pdf-block>
                   <h2 className="mq-section-title">Competency Breakdown</h2>
-                  <CategoryBreakdown group={firstGroup} />
+                  <CategoryBreakdown group={firstGroup} narrativeLoading={narrativeLoading} />
                 </div>
                 {restGroups.map((group) => (
-                  <CategoryBreakdown key={group.category} group={group} />
+                  <CategoryBreakdown
+                    key={group.category}
+                    group={group}
+                    narrativeLoading={narrativeLoading}
+                  />
                 ))}
               </>
             ) : (
               <div className={KEEP_TOGETHER} data-pdf-block>
                 <h2 className="mq-section-title">Competency Breakdown</h2>
-                <p className="mq-fallback">Competency scores are not available yet.</p>
+                {narrativeLoading ? (
+                  <NarrativeSkeleton lines={4} label="Generating competency breakdown" />
+                ) : (
+                  <p className="mq-fallback">Competency scores are not available yet.</p>
+                )}
               </div>
             )}
           </section>
