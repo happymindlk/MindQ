@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.candidate import Candidate
 from app.models.candidate_report import CandidateReport
-from app.schemas.mindq_report import MindQReportResponse
+from app.schemas.mindq_report import REPORT_SNAPSHOT_SCHEMA, MindQReportResponse
 from app.services.report_cache import report_cache_key
 
 logger = logging.getLogger(__name__)
@@ -98,6 +98,10 @@ def snapshot_is_stale(report: MindQReportResponse) -> bool:
     Returns:
         Whether the caller should assemble the report live instead.
     """
+    if report.snapshot_schema < REPORT_SNAPSHOT_SCHEMA:
+        # Assembled by older rules (e.g. a 32/32 auto-submit shown as
+        # "Timed Out / Incomplete"): rebuild live once.
+        return True
     rows = report.competency_breakdown
     if report.incomplete:
         return not any(row.scores_released for row in rows)

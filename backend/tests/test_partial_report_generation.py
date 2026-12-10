@@ -16,7 +16,7 @@ from uuid import uuid4
 import pytest
 
 from app.schemas.jd_evaluation import ReportNarrative
-from app.schemas.mindq_report import MindQReportResponse
+from app.schemas.mindq_report import REPORT_SNAPSHOT_SCHEMA, MindQReportResponse
 from app.services import assessment_expiry
 from app.services.jd_scoring import (
     CachedSynthesis,
@@ -367,6 +367,7 @@ def _snapshot_payload(**overrides) -> dict:
         "total_assessments_completed": 0,
         "total_assessments": 2,
         "competency_breakdown": [row],
+        "snapshot_schema": REPORT_SNAPSHOT_SCHEMA,
     }
     payload.update(overrides)
     return payload

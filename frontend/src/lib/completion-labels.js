@@ -31,6 +31,22 @@ export function moduleStatusLabel(status) {
 }
 
 /**
+ * Display status for a module, treating a finalized attempt with every
+ * question answered (e.g. `32 / 32`) as `completed` even when the timer
+ * auto-submitted it. Unfinished attempts keep their API status.
+ *
+ * @param {{ status?: string, answered_questions?: number, total_questions?: number } | null | undefined} module
+ * @returns {string}
+ */
+export function effectiveModuleStatus(module) {
+  const status = module?.status ?? 'not_started';
+  const answered = Number(module?.answered_questions ?? 0);
+  const total = Number(module?.total_questions ?? 0);
+  if (status === 'time_up' && total > 0 && answered >= total) return 'completed';
+  return status;
+}
+
+/**
  * `Incomplete - 5 / 7 assessments completed`.
  *
  * @param {{ completed_assessments?: number, total_assessments?: number }} row

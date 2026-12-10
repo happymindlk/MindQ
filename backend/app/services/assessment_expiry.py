@@ -25,6 +25,7 @@ from app.jobs.enqueue import enqueue_finalize_and_score_ai, enqueue_refresh_repo
 from app.models.assessment import Assessment
 from app.models.candidate import Candidate
 from app.models.candidate_progress import CandidateProgress
+from app.models.candidate_response import CandidateResponse
 from app.models.package import Package
 from app.services.candidate_service import (
     COMPLETED_STATUS,
@@ -34,6 +35,7 @@ from app.services.candidate_service import (
     request_clock,
 )
 from app.services.candidate_sessions import session_for_event, session_telemetry
+from app.services.package_completion import all_questions_answered
 from app.services.session_log import MODULE_TIMEOUT, duration_from_progress, record_session_event
 
 logger = logging.getLogger("app.assessment_expiry")
@@ -46,6 +48,42 @@ EXPIRY_SWEEP_BATCH_LIMIT = 100
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+async def _answer_counts(
+    session: AsyncSession, candidate_id: UUID, assessment_id: UUID
+) -> tuple[int, int] | None:
+    """``(answered, total)`` for one attempt, or None when it cannot be read.
+
+    Best effort: auto-submit metadata must never block finalization.
+    """
+    try:
+        answered_sq = (
+            select(func.count(CandidateResponse.id))
+            .where(
+                CandidateResponse.candidate_id == candidate_id,
+                CandidateResponse.assessment_id == assessment_id,
+                func.jsonb_typeof(CandidateResponse.response) != "null",
+            )
+            .scalar_subquery()
+        )
+        row = (
+            await session.execute(
+                select(
+                    func.coalesce(func.jsonb_array_length(Assessment.questions), 0),
+                    answered_sq,
+                ).where(Assessment.id == assessment_id)
+            )
+        ).one_or_none()
+    except Exception:  # noqa: BLE001 - metadata only
+        logger.debug("auto_submit_counts_unavailable assessment_id=%s", assessment_id, exc_info=True)
+        return None
+    if row is None:
+        return None
+    try:
+        return int(row[1] or 0), int(row[0] or 0)
+    except (TypeError, ValueError, IndexError):
+        return None
 
 
 async def list_expired_in_progress(
@@ -129,6 +167,22 @@ async def finalize_one_expired(
     except AssessmentAlreadySubmittedError:
         return False
     if progress is not None:
+        counts = await _answer_counts(session, candidate.id, assessment_id)
+        if counts is not None:
+            answered, total = counts
+            all_answered = all_questions_answered(answered, total)
+            # Stored status is COMPLETED either way; HR/report views derive
+            # ``completed`` vs ``time_up`` from these same counts.
+            logger.info(
+                "assessment_auto_submitted candidate_id=%s assessment_id=%s "
+                "answered=%s total=%s all_answered=%s status=%s",
+                candidate.id,
+                assessment_id,
+                answered,
+                total,
+                all_answered,
+                "completed" if all_answered else "time_up",
+            )
         # No request here (worker / sweep): inherit session id + device
         # telemetry from the portal session the attempt ran in.
         portal_session = await session_for_event(

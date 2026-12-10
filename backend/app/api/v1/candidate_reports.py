@@ -25,6 +25,7 @@ from app.models.corporate import Corporate
 from app.models.package import Package
 from app.schemas.jd_evaluation import ReportNarrative
 from app.schemas.mindq_report import (
+    REPORT_SNAPSHOT_SCHEMA,
     MindQReportResponse,
     ReportCustomQuestion,
     SynthesisStatus,
@@ -653,6 +654,7 @@ async def assemble_technical_report_data(
         total_assessments=len(assessments),
         incomplete=scores_released and not fully_released,
         scores_withheld=not scores_released,
+        snapshot_schema=REPORT_SNAPSHOT_SCHEMA,
         category_averages=compute_category_averages(outcomes),
         headline=(synthesis.headline if released else ""),
         key_takeaways=(synthesis.key_takeaways if released else []),

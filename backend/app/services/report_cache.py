@@ -29,6 +29,7 @@ _TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "templates" / "report.
 NARRATIVE_FIELDS: frozenset[str] = frozenset(
     {
         "synthesis_status",
+        "report_status",
         "headline",
         "key_takeaways",
         "executive_summary",

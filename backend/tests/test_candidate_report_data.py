@@ -738,7 +738,7 @@ def test_report_data_serves_stored_snapshot_in_one_round_trip(
     app, corp_id, candidate_id, synthesis_stub
 ):
     """The snapshot row rides along with the candidate: no second query."""
-    from app.schemas.mindq_report import MindQReportResponse
+    from app.schemas.mindq_report import REPORT_SNAPSHOT_SCHEMA, MindQReportResponse
 
     package_id = uuid4()
     stored = MindQReportResponse(
@@ -750,6 +750,7 @@ def test_report_data_serves_stored_snapshot_in_one_round_trip(
         total_assessments_completed=1,
         executive_summary="Stored summary.",
         synthesis_status="ok",
+        snapshot_schema=REPORT_SNAPSHOT_SCHEMA,
     )
     snapshot = SimpleNamespace(
         payload=stored.model_dump(mode="json"), synthesis_status="ok"

@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.schemas.mindq_report import MindQReportResponse
+from app.schemas.mindq_report import REPORT_SNAPSHOT_SCHEMA, MindQReportResponse
 from app.services import report_snapshot
 
 
@@ -22,6 +22,7 @@ def _report(candidate_id, **overrides) -> MindQReportResponse:
         total_assessments_completed=1,
         executive_summary="Strong SQL fundamentals.",
         synthesis_status="ok",
+        snapshot_schema=REPORT_SNAPSHOT_SCHEMA,
     )
     base.update(overrides)
     return MindQReportResponse(**base)
@@ -60,6 +61,39 @@ async def test_read_report_snapshot_returns_parsed_payload():
     assert loaded is not None
     assert loaded.candidate_id == candidate_id
     assert loaded.executive_summary == "Strong SQL fundamentals."
+
+
+def test_snapshot_from_older_schema_is_stale():
+    """Snapshots built before the 32/32 auto-submit fix rebuild live once."""
+    candidate_id = uuid4()
+    payload = _report(candidate_id).model_dump(mode="json")
+    payload.pop("snapshot_schema")
+    row = SimpleNamespace(synthesis_status="ok", payload=payload)
+    assert report_snapshot.snapshot_from_row(row, candidate_id) is None
+    current = SimpleNamespace(
+        synthesis_status="ok", payload=_report(candidate_id).model_dump(mode="json")
+    )
+    assert report_snapshot.snapshot_from_row(current, candidate_id) is not None
+
+
+@pytest.mark.parametrize(
+    ("synthesis", "expected"),
+    [
+        ("ok", "ready"),
+        ("skipped", "ready"),
+        ("held_for_review", "ready"),
+        ("generating", "generating"),
+        ("pending", "generating"),
+        ("failed", "failed"),
+    ],
+)
+def test_report_status_follows_synthesis_status(synthesis, expected):
+    report = _report(uuid4(), synthesis_status=synthesis)
+    assert report.report_status == expected
+    dumped = report.model_dump(mode="json")
+    assert dumped["report_status"] == expected
+    # Stored payloads (with the computed key) still parse.
+    assert MindQReportResponse.model_validate(dumped).report_status == expected
 
 
 @pytest.mark.asyncio
