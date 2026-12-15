@@ -1,5 +1,6 @@
 /**
- * Report styles, following docs/MindQ_Report_Design_Guide.md.
+ * Report styles, following docs/MindQ_Report_Design_Guide.md and the v6
+ * Essentials / Full layout designs (docs/MindQ_Report_Prompt_v6.md section 7).
  * `backend/app/templates/report.html` carries the same palette and type scale
  * for the WeasyPrint PDF; change both together.
  */
@@ -161,6 +162,68 @@ export const REPORT_CSS = `
 .mq-align-confidence { display: block; margin-top: 4px; font-size: 8pt; color: ${C.muted}; }
 .mq-label-note { margin-top: 8px !important; font-size: 8.5pt; color: ${C.muted}; }
 
+/* ── v6: tier pill, badges, notes, priority coverage ───── */
+.mq-eyebrow-row { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+.mq-eyebrow-row .mq-eyebrow { margin: 0; }
+.mq-tier-pill {
+  display: inline-block; padding: 2px 9px; border-radius: 999px; background: ${C.violetTint};
+  color: ${C.alignStrong}; font-size: 7.5pt; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+}
+.mq-badge {
+  display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: ${C.coral};
+  color: #ffffff; font-size: 7pt; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+}
+.mq-note { margin-top: 8px !important; font-size: 8.5pt; color: ${C.muted}; font-style: italic; }
+.mq-coverage-grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px;
+}
+.mq-coverage-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 0; border-bottom: 1px solid ${C.line};
+}
+.mq-coverage-name { min-width: 0; }
+.mq-coverage-label { color: ${C.ink}; font-weight: 600; font-size: 9.5pt; }
+.mq-coverage-importance { margin-left: 6px; color: ${C.muted}; font-size: 8pt; }
+.mq-pill {
+  display: inline-block; flex-shrink: 0; padding: 2px 10px; border-radius: 999px; font-size: 8pt;
+  font-weight: 600; white-space: nowrap; border: 1px solid transparent;
+}
+.mq-pill-assessed { background: ${C.alignLess}; color: ${C.alignStrong}; }
+.mq-pill-not-assessed { background: #ffffff; color: ${C.muted}; border: 1px dashed #B9B5C9; }
+.mq-subscale-note {
+  margin: 6px 0 0 14px !important; padding-left: 10px; border-left: 3px solid ${C.alignLess};
+  font-size: 8.8pt; color: ${C.body};
+}
+
+/* ── v6: interview focus cards and bullet sections ─────── */
+.mq-ifa-stack { display: flex; flex-direction: column; gap: 12px; }
+.mq-ifa-card { border: 1px solid ${C.line}; border-radius: 8px; padding: 14px 16px; background: #ffffff; }
+.mq-ifa-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.mq-ifa-topic { font-size: 10.5pt; font-weight: 700; color: ${C.ink}; font-family: ${REPORT_DISPLAY_STACK}; }
+.mq-ifa-index { font-size: 8pt; font-weight: 700; letter-spacing: 0.08em; color: ${C.violet}; }
+.mq-ifa-link {
+  display: inline-block; margin-bottom: 6px !important; padding: 2px 10px; border-radius: 999px;
+  background: ${C.violetTint}; color: ${C.alignStrong}; font-size: 8pt; border: 1px solid transparent;
+}
+.mq-ifa-link-not-assessed { background: #ffffff; color: ${C.muted}; border: 1px dashed #B9B5C9; }
+.mq-ifa-why { margin-bottom: 8px !important; font-size: 8.8pt; color: ${C.muted}; }
+.mq-ifa-ask { padding: 8px 14px; border-radius: 6px; background: ${C.violetTint}; margin-bottom: 8px; }
+.mq-ifa-ask-label {
+  margin-bottom: 3px !important; font-size: 7.5pt; font-weight: 700; letter-spacing: 0.12em;
+  text-transform: uppercase; color: ${C.violet};
+}
+.mq-ifa-question { font-size: 9.8pt; color: ${C.ink}; }
+.mq-ifa-question + .mq-ifa-question { margin-top: 4px !important; }
+.mq-ifa-listen { font-size: 9pt; color: ${C.body}; }
+.mq-ifa-listen strong { color: ${C.ink}; }
+.mq-dot-list { list-style: none; margin: 0; padding: 0; }
+.mq-dot-list li { position: relative; margin-bottom: 5px; padding-left: 14px; color: ${C.body}; }
+.mq-dot-list li::before {
+  content: ''; position: absolute; left: 2px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%;
+  background: ${C.violet};
+}
+
 /* ── Skeletons (on-screen while insights are prepared) ─── */
 .mq-skeleton { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
 .mq-skeleton-line {
@@ -315,6 +378,10 @@ export const REPORT_CSS = `
 .mindq-report .mq-q-card,
 .mindq-report .mq-sr-col,
 .mindq-report .mq-responsible-use,
+.mindq-report .mq-coverage-row,
+.mindq-report .mq-ifa-card,
+.mindq-report .mq-note,
+.mindq-report .mq-subscale-note,
 .mindq-report .mq-footer {
   break-inside: avoid !important;
   page-break-inside: avoid !important;
@@ -323,7 +390,7 @@ export const REPORT_CSS = `
 /* A heading never ends a page: it moves with the first block it introduces. */
 .mindq-report h2, .mindq-report h3,
 .mindq-report .mq-section-title, .mindq-report .mq-group-head, .mindq-report .mq-q-top,
-.mindq-report .mq-align-table thead {
+.mindq-report .mq-align-table thead, .mindq-report .mq-ifa-top, .mindq-report .mq-ifa-ask-label {
   break-after: avoid; page-break-after: avoid;
 }
 .mq-print-header-space, .mq-print-header-spacer,
@@ -372,8 +439,6 @@ export const REPORT_CSS = `
     position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 8px 0 8mm;
     min-height: ${PRINT_FOOTER_HEIGHT_MM - 2}mm;
   }
-  /* Page 2 onward starts with the results by assessment. */
-  .mq-results { break-before: page; page-break-before: always; }
   /* Keep the brand colours: gradient bars, tinted cards and alignment labels. */
   .mindq-report, .mindq-report *, .mindq-report *::before, .mq-topbar {
     -webkit-print-color-adjust: exact; print-color-adjust: exact;

@@ -9,6 +9,9 @@ import {
   FOOTER_NOTICE_PREFIX,
   FOOTER_NOTICE_SUFFIX,
   ALIGNMENT_LABEL_NOTE,
+  COVERAGE_NOTE,
+  HELD_SECTION_TEXT,
+  INTERVIEW_NOTE,
   REPORT_TITLE,
   RESPONSIBLE_USE_STATEMENT,
   ROLE_ALIGNMENT_EMPTY,
@@ -61,6 +64,16 @@ describe('report copy', () => {
     expect(FOOTER_NOTICE).toBe(SPEC_FOOTER);
     expect(FIT_DISCLAIMER).toBe(SPEC_FIT_DISCLAIMER);
     expect(RESPONSIBLE_USE_STATEMENT).toContain('no hiring recommendation, fit score or ranking');
+  });
+
+  it('matches the v6 fixed blocks word for word', () => {
+    expect(INTERVIEW_NOTE).toBe(
+      'These are suggested questions for a structured, job-related interview. Ask every candidate for this role the same core questions, and do not discuss assessment results with the candidate during the interview.',
+    );
+    expect(COVERAGE_NOTE).toBe(
+      'This report is based on one assessment from each category. Priorities marked "Not assessed" were not measured and are included in the interview focus areas.',
+    );
+    expect(HELD_SECTION_TEXT).toBe('This section is being prepared by the MindQ team');
   });
 });
 
@@ -721,7 +734,22 @@ describe('MindQReport design-guide layout', () => {
       },
       { capability_key: 'bogus', capability_label: 'Broken', alignment: 'pass', importance: 'critical' },
     ],
-    interview_focus_areas: ['Prioritising when deadlines collide', 'Escalation choices'],
+    interview_focus_areas: [
+      {
+        topic: 'Prioritising when deadlines collide',
+        linked_to: 'Priority: Sound workplace judgement (Important)',
+        why: 'SJT results sit mid-scale.',
+        questions: ['Walk me through a week when two deadlines landed together.'],
+        listen_for: 'how they chose what came first.',
+      },
+      {
+        topic: 'Escalation choices',
+        linked_to: 'Priority: Initiative and ownership (Helpful), not assessed',
+        why: 'Initiative was not measured.',
+        questions: ['Tell me about a problem you raised early.', 'What happened next?'],
+        listen_for: 'who they told and when.',
+      },
+    ],
     verify_separately: ['SQL proficiency'],
   };
 
@@ -732,7 +760,7 @@ describe('MindQReport design-guide layout', () => {
     const cards = first.querySelectorAll('.mq-takeaway-card');
     expect(cards).toHaveLength(3);
     expect(cards[1]).toHaveTextContent('Pace under shifting priorities is worth exploring.');
-    const titles = [...container.querySelectorAll('h2')].map((h) => h.textContent);
+    const titles = sectionTitles(container);
     expect(titles).toEqual([
       'Executive summary',
       'Role alignment',
@@ -771,7 +799,14 @@ describe('MindQReport design-guide layout', () => {
   it('renders interview focus areas, verify separately and the responsible-use box', () => {
     render(<MindQReport data={NARRATIVE} />);
     const focus = screen.getByRole('region', { name: 'Interview focus areas' });
-    expect(within(focus).getAllByRole('listitem')).toHaveLength(2);
+    const cards = focus.querySelectorAll('.mq-ifa-card');
+    expect(cards).toHaveLength(2);
+    expect(cards[1].querySelector('.mq-ifa-index')).toHaveTextContent('02');
+    expect(cards[1].querySelector('.mq-ifa-link')).toHaveClass('mq-ifa-link-not-assessed');
+    expect(cards[1].querySelectorAll('.mq-ifa-question')).toHaveLength(2);
+    expect(within(cards[0]).getByText('\u201cWalk me through a week when two deadlines landed together.\u201d')).toBeInTheDocument();
+    expect(cards[0]).toHaveTextContent('Listen for: how they chose what came first.');
+    expect(within(focus).getByText(INTERVIEW_NOTE)).toBeInTheDocument();
     const verify = screen.getByRole('region', { name: 'Verify separately' });
     expect(within(verify).getByText('SQL proficiency')).toBeInTheDocument();
     const use = screen.getByRole('region', { name: 'Responsible use' });
@@ -836,6 +871,182 @@ describe('MindQReport design-guide layout', () => {
   });
 });
 
+/** Section titles without their New / Updated badge. */
+function sectionTitles(container) {
+  return [...container.querySelectorAll('h2')].map((h) => h.firstChild.textContent);
+}
+
 function container_text() {
   return document.body.textContent;
 }
+
+describe('MindQReport v6 tiers', () => {
+  const item = (topic, linkedTo) => ({
+    topic,
+    linked_to: linkedTo,
+    why: `${topic} matters for this role.`,
+    questions: [`Tell me about ${topic.toLowerCase()}.`],
+    listen_for: 'a specific example and the outcome.',
+  });
+
+  const COMMON = {
+    ...BASE,
+    headline: 'Results suggest moderate reasoning and a warm style.',
+    key_takeaways: ['One.', 'Two.', 'Three.'],
+    interview_focus_areas: [
+      item('Driving your own pipeline', 'Priority: Initiative and ownership (Critical), not assessed'),
+      item('Working under pressure', 'Priority: Composure under pressure (Important), not assessed'),
+      item('Building proposals', 'Priority: Analytical thinking (Important)'),
+    ],
+    verify_separately: ['Two years in logistics sales'],
+    reliability_notes: ['Based on three assessments, one per category.'],
+  };
+
+  const ESSENTIALS = {
+    ...COMMON,
+    report_tier: 'essentials',
+    priority_coverage: [
+      { capability_key: 'cap_analytical', capability_label: 'Analytical thinking', importance: 'important', assessed: true },
+      { capability_key: 'cap_initiative', capability_label: 'Initiative and ownership', importance: 'critical', assessed: false },
+    ],
+    // Full-only sections must never render on Essentials, even if present.
+    role_alignment: [
+      {
+        capability_key: 'cap_analytical',
+        capability_label: 'Analytical thinking',
+        importance: 'important',
+        alignment: 'results_partly_align',
+        confidence: 'moderate',
+        evidence: 'x',
+      },
+    ],
+    work_environment_notes: ['Must not render on Essentials.'],
+    support_suggestions: ['Must not render on Essentials either.'],
+  };
+
+  const FULL = {
+    ...COMMON,
+    report_tier: 'full',
+    priority_coverage: ESSENTIALS.priority_coverage,
+    role_alignment: ESSENTIALS.role_alignment,
+    work_environment_notes: ['A largely independent role may suit them.'],
+    support_suggestions: ['Pair early outreach with a senior colleague.'],
+  };
+
+  const badges = (container) =>
+    Object.fromEntries(
+      [...container.querySelectorAll('h2')]
+        .filter((h) => h.querySelector('.mq-badge'))
+        .map((h) => [h.firstChild.textContent, h.querySelector('.mq-badge').textContent]),
+    );
+
+  it('renders the Essentials layout in order with priority coverage and its note', () => {
+    const { container } = render(<MindQReport data={ESSENTIALS} />);
+    expect(container.querySelector('.mq-tier-pill')).toHaveTextContent('Essentials report');
+    expect(sectionTitles(container)).toEqual([
+      'Executive summary',
+      'Priority coverage',
+      'Results by assessment',
+      'Strengths',
+      'Areas to explore',
+      'Interview focus areas',
+      'Verify separately',
+      'Reliability notes',
+      'Responsible use',
+    ]);
+    const coverage = screen.getByRole('region', { name: 'Priority coverage' });
+    const rows = coverage.querySelectorAll('.mq-coverage-row');
+    // Critical first.
+    expect(rows[0]).toHaveTextContent('Initiative and ownership');
+    expect(within(rows[0]).getByText('Not assessed')).toHaveClass('mq-pill-not-assessed');
+    expect(within(rows[1]).getByText('Assessed')).toHaveClass('mq-pill-assessed');
+    expect(screen.getByText(COVERAGE_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(ALIGNMENT_LABEL_NOTE)).toBeNull();
+    expect(container.textContent).not.toMatch(/Must not render on Essentials/);
+    expect(screen.getByText(INTERVIEW_NOTE)).toBeInTheDocument();
+    expect(badges(container)).toEqual({
+      'Priority coverage': 'New',
+      'Interview focus areas': 'Updated',
+      'Reliability notes': 'New',
+    });
+  });
+
+  it('renders the Full layout in order with role alignment and the new sections', () => {
+    const { container } = render(<MindQReport data={FULL} />);
+    expect(container.querySelector('.mq-tier-pill')).toHaveTextContent('Full report');
+    expect(sectionTitles(container)).toEqual([
+      'Executive summary',
+      'Role alignment',
+      'Results by assessment',
+      'Strengths',
+      'Areas to explore',
+      'Work environment notes',
+      'Interview focus areas',
+      'Support suggestions',
+      'Verify separately',
+      'Reliability notes',
+      'Responsible use',
+    ]);
+    expect(screen.queryByRole('region', { name: 'Priority coverage' })).toBeNull();
+    expect(screen.queryByText(COVERAGE_NOTE)).toBeNull();
+    expect(screen.getByText(ALIGNMENT_LABEL_NOTE)).toBeInTheDocument();
+    expect(screen.getByText('A largely independent role may suit them.')).toBeInTheDocument();
+    expect(screen.getByText('Pair early outreach with a senior colleague.')).toBeInTheDocument();
+    expect(badges(container)).toEqual({
+      'Work environment notes': 'New',
+      'Interview focus areas': 'Updated',
+      'Support suggestions': 'New',
+      'Reliability notes': 'New',
+    });
+    expect(container.textContent).not.toMatch(/\bAI\b/);
+  });
+
+  it('defaults to the Full layout when the tier is missing', () => {
+    const { container } = render(<MindQReport data={{ ...FULL, report_tier: undefined }} />);
+    expect(container.querySelector('.mq-tier-pill')).toHaveTextContent('Full report');
+  });
+
+  it('prints the MindQ team placeholder for held sections', () => {
+    render(<MindQReport data={{ ...FULL, held_sections: ['strengths', 'interview_focus_areas'] }} />);
+    expect(screen.getAllByText(HELD_SECTION_TEXT)).toHaveLength(2);
+    const focus = screen.getByRole('region', { name: 'Interview focus areas' });
+    expect(focus.querySelector('.mq-ifa-card')).toBeNull();
+    expect(within(focus).getByText(HELD_SECTION_TEXT)).toBeInTheDocument();
+  });
+
+  it('drops pre-v6 string interview items', () => {
+    const { container } = render(
+      <MindQReport data={{ ...FULL, interview_focus_areas: ['Old plain string topic'] }} />,
+    );
+    expect(container.querySelector('.mq-ifa-card')).toBeNull();
+    expect(container.textContent).not.toContain('Old plain string topic');
+  });
+
+  it('shows subscale notes instead of the module summary when facets are shown', () => {
+    const { container } = render(
+      <MindQReport
+        data={{
+          ...FULL,
+          competency_breakdown: [
+            {
+              category: 'Personality',
+              assessment_name: 'HEXACO Honesty-Humility',
+              score: 55,
+              band: 'Moderate',
+              performance_summary: 'Summary that the facet notes replace.',
+              subscales: [
+                { name: 'Fairness', position_pct: 70, band_label: 'High' },
+                { name: 'Modesty', position_pct: 45, band_label: 'Moderate' },
+              ],
+              subscale_notes: ['High fairness relates to confidential pricing.'],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(container.querySelector('.mq-subscale-note')).toHaveTextContent(
+      'High fairness relates to confidential pricing.',
+    );
+    expect(container.textContent).not.toContain('Summary that the facet notes replace.');
+  });
+});

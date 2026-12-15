@@ -43,6 +43,10 @@ describe('report print stylesheet (A4)', () => {
       '.mindq-report .mq-q-card',
       '.mindq-report .mq-sr-col',
       '.mindq-report .mq-responsible-use',
+      '.mindq-report .mq-coverage-row',
+      '.mindq-report .mq-ifa-card',
+      '.mindq-report .mq-note',
+      '.mindq-report .mq-subscale-note',
       '.mindq-report .mq-footer',
       '.mq-score-item',
     ]) {
@@ -56,9 +60,15 @@ describe('report print stylesheet (A4)', () => {
       '.mindq-report .mq-group-head',
       '.mindq-report .mq-q-top',
       '.mindq-report .mq-align-table thead',
+      '.mindq-report .mq-ifa-top',
+      '.mindq-report .mq-ifa-ask-label',
     ]) {
       expect(avoidAfter).toContain(heading);
     }
+  });
+
+  it('lets the results section flow on from page 1 instead of forcing a page break', () => {
+    expect(selectorsWith(printBlock, 'break-before: page')).not.toContain('.mindq-report .mq-results');
   });
 
   it('prints brand colours exactly and a white page behind the report', () => {

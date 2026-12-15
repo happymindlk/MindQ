@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <title>MindQ Report - {{ view.candidate_name }}</title>
-    {#- Layout follows docs/MindQ_Report_Design_Guide.md and mirrors
+    {#- Layout follows docs/MindQ_Report_Prompt_v6.md (sections 6 and 7) and the
+        Essentials / Full layout designs, and mirrors
         frontend/src/features/mindq-report/mindq-report.jsx section for section. #}
     <style>
         {% for weight, url in font_urls.items() %}
@@ -265,7 +266,6 @@
         .mq-label-note { margin-top: 7px !important; font-size: 8.5pt; color: #6E6A86; }
 
         /* ── Results by assessment (page 2 onward) ────────── */
-        .mq-results { break-before: page; page-break-before: always; }
         .mq-group { margin-bottom: 16px; }
         .mq-group-head h3 {
             font-size: 11pt;
@@ -394,25 +394,144 @@
         }
         .mq-responsible-use-text { font-size: 9.5pt; line-height: 1.5; }
 
+        /* ── v6 additions: tier pill, badges, coverage, interview cards ── */
+        .mq-eyebrow-row { margin-bottom: 2px; }
+        .mq-eyebrow-row .mq-eyebrow { display: inline-block; margin: 0 8px 0 0 !important; vertical-align: middle; }
+        .mq-tier-pill {
+            display: inline-block;
+            vertical-align: middle;
+            padding: 2px 9px;
+            border-radius: 999px;
+            background: #F5F2FD;
+            color: #5B33C9;
+            font-size: 7.5pt;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+        }
+        .mq-badge {
+            display: inline-block;
+            margin-left: 8px;
+            padding: 1px 8px;
+            border-radius: 999px;
+            background: #FB7D8B;
+            color: #ffffff;
+            font-size: 7pt;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            vertical-align: middle;
+        }
+        .mq-coverage-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+        .mq-coverage-table td { width: 50%; vertical-align: middle; padding: 0; }
+        .mq-coverage-table td.mq-coverage-gap { width: 6mm; }
+        .mq-coverage-row { width: 100%; border-collapse: collapse; table-layout: fixed; border-bottom: 1px solid #E7E3F3; }
+        .mq-coverage-row td { padding: 6px 0; vertical-align: middle; }
+        .mq-coverage-label { color: #1F1B3A; font-weight: 600; font-size: 9.5pt; }
+        .mq-coverage-importance { margin-left: 4px; color: #6E6A86; font-size: 8pt; font-weight: 400; }
+        .mq-coverage-state { width: 27mm; text-align: right; }
+        .mq-pill {
+            display: inline-block;
+            padding: 2px 9px;
+            border-radius: 999px;
+            font-size: 8pt;
+            font-weight: 600;
+            white-space: nowrap;
+            border: 1px solid transparent;
+        }
+        .mq-pill-assessed { background: #E4DCF8; color: #5B33C9; }
+        .mq-pill-not-assessed { background: #ffffff; color: #6E6A86; border: 1px dashed #B9B5C9; }
+        .mq-note { margin-top: 7px !important; font-size: 8.5pt; color: #6E6A86; font-style: italic; }
+        .mq-subscale-note {
+            margin: 5px 0 0 4mm !important;
+            padding-left: 8px;
+            border-left: 3px solid #E4DCF8;
+            font-size: 8.8pt;
+            color: #3D3A55;
+        }
+        .mq-ifa-card {
+            border: 1px solid #E7E3F3;
+            border-radius: 8px;
+            padding: 11px 14px;
+            margin-bottom: 10px;
+        }
+        .mq-ifa-top { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 5px; }
+        .mq-ifa-top td { padding: 0; vertical-align: middle; }
+        .mq-ifa-topic { font-size: 10.5pt; font-weight: 700; color: #1F1B3A; }
+        .mq-ifa-index { width: 12mm; text-align: right; font-size: 8pt; font-weight: 700; letter-spacing: 0.08em; color: #7449E0; }
+        .mq-ifa-link {
+            display: inline-block;
+            margin-bottom: 5px !important;
+            padding: 1px 9px;
+            border-radius: 999px;
+            background: #F5F2FD;
+            color: #5B33C9;
+            font-size: 8pt;
+            border: 1px solid transparent;
+        }
+        .mq-ifa-link-not-assessed { background: #ffffff; color: #6E6A86; border: 1px dashed #B9B5C9; }
+        .mq-ifa-why { margin-bottom: 6px !important; font-size: 8.8pt; color: #6E6A86; }
+        .mq-ifa-ask { padding: 7px 12px; border-radius: 6px; background: #F5F2FD; margin-bottom: 6px; }
+        .mq-ifa-ask-label {
+            margin-bottom: 2px !important;
+            font-size: 7.5pt;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: #7449E0;
+        }
+        .mq-ifa-question { font-size: 9.8pt; color: #1F1B3A; }
+        .mq-ifa-question + .mq-ifa-question { margin-top: 3px !important; }
+        .mq-ifa-listen { font-size: 9pt; color: #3D3A55; }
+        .mq-ifa-listen strong { color: #1F1B3A; }
+        .mq-dot-list { margin: 0; padding: 0; list-style: none; }
+        .mq-dot-list li { position: relative; margin-bottom: 4px; padding-left: 12px; }
+        .mq-dot-list li::before {
+            content: "";
+            position: absolute;
+            left: 2px;
+            top: 0.62em;
+            width: 3px;
+            height: 3px;
+            border-radius: 50%;
+            background: #7449E0;
+        }
+
         /* Keep cards and rows whole, but never a whole category group —
            WeasyPrint duplicates overflowing avoid-break boxes across pages. */
         .competency-card, .mq-score-item, .summary-box, .strengths-block, .areas-block,
         .mq-subscale-row, .mq-score-summary, .mq-status-note, .mq-q-card,
-        .mq-takeaways, .mq-headline, .mq-strengths-risks, .mq-interview-focus, .mq-verify,
-        .mq-responsible-use {
+        .mq-takeaways, .mq-headline, .mq-strengths-risks, .mq-verify,
+        .mq-responsible-use, .mq-coverage-row, .mq-coverage-table tr, .mq-ifa-card,
+        .mq-note, .mq-subscale-note, .mq-dot-list li, .mq-reliability, .mq-work-environment,
+        .mq-support {
             page-break-inside: avoid;
             break-inside: avoid;
         }
         .mq-group, .competency-section, .subscale-group { page-break-inside: auto; break-inside: auto; }
         p, li { orphans: 3; widows: 3; }
         /* A heading never ends a page: it moves with the first block it introduces. */
-        h2, h3, .mq-section-title, .mq-group-head, .mq-q-top, .mq-align-table thead {
+        h2, h3, .mq-section-title, .mq-group-head, .mq-q-top, .mq-align-table thead,
+        .mq-ifa-top, .mq-ifa-ask-label {
             break-after: avoid;
             page-break-after: avoid;
         }
     </style>
 </head>
 <body>
+{%- macro section_title(text, key=None) -%}
+<h2 class="mq-section-title">{{ text }}{% if key and badges.get(key) %}<span class="mq-badge">{{ badges[key] }}</span>{% endif %}</h2>
+{%- endmacro -%}
+{%- macro dot_list(items, key) -%}
+{% if key in view.held_sections %}
+<p class="mq-fallback">{{ copy.held_section }}</p>
+{% else %}
+<ul class="mq-dot-list">
+    {% for item in items %}
+    <li>{{ item }}</li>
+    {% endfor %}
+</ul>
+{% endif %}
+{%- endmacro -%}
 <div class="mq-topbar" aria-hidden="true"></div>
 {#- The running footer must come first so it repeats from page 1 onward. #}
 <footer class="mq-footer">
@@ -424,12 +543,10 @@
                 </span>
             </td>
             <td>
-                <p class="mq-footer-text">
-                    This is an auto-generated MindQ report. It is confidential and prepared for the named client only. It cannot be reproduced, edited or redistributed without the written consent of <span class="entity mq-entity">MindQ (Pvt.) Ltd.</span> It must not be entered into other automated tools to make decisions about candidates.
-                </p>
-                <p class="mq-footer-text mq-footer-disclaimer">
-                    This assessment is not an indication of whether the candidate is a good fit. This report is merely an analysis of assessment results. You need to conduct the necessary interviews to decide whether the candidate is the ideal candidate.
-                </p>
+                {%- set entity = 'MindQ (Pvt.) Ltd.' -%}
+                {%- set notice = copy.footer_notice.split(entity) -%}
+                <p class="mq-footer-text">{{ notice[0] }}<span class="entity mq-entity">{{ entity }}</span>{{ notice[1] }}</p>
+                <p class="mq-footer-text mq-footer-disclaimer">{{ copy.fit_disclaimer }}</p>
             </td>
         </tr>
     </table>
@@ -464,7 +581,10 @@
                     </td>
                 </tr>
             </table>
-            <p class="mq-eyebrow">Assessment Report</p>
+            <p class="mq-eyebrow-row">
+                <span class="mq-eyebrow">Assessment Report</span>
+                <span class="mq-tier-pill">{{ view.tier_label }}</span>
+            </p>
             <h1 class="mq-title">{{ view.candidate_name }}</h1>
             <table class="mq-meta-grid">
                 <tr>
@@ -507,8 +627,10 @@
         {% endif %}
 
         <section class="mq-block summary-box" aria-label="Executive summary">
-            <h2 class="mq-section-title">Executive summary</h2>
-            {% if view.summary %}
+            {{ section_title('Executive summary') }}
+            {% if 'executive_summary' in view.held_sections %}
+            <p class="mq-fallback">{{ copy.held_section }}</p>
+            {% elif view.summary %}
             <p class="mq-summary">{{ view.summary }}</p>
             {% elif view.scores_withheld %}
             <p class="mq-fallback">Results are withheld until the candidate finishes every assessment or the package deadline passes.</p>
@@ -524,10 +646,47 @@
         </section>
     </div>
 
-    {% if not view.scores_withheld %}
+    {% if not view.scores_withheld and view.report_tier == 'essentials' and (view.priority_coverage or 'priority_coverage' in view.held_sections) %}
+    <section class="mq-block mq-priority-coverage" aria-label="Priority coverage">
+        {{ section_title('Priority coverage', 'priority_coverage') }}
+        {% if 'priority_coverage' in view.held_sections %}
+        <p class="mq-fallback">{{ copy.held_section }}</p>
+        {% else %}
+        <table class="mq-coverage-table">
+            {% for pair in view.priority_coverage|batch(2) %}
+            <tr>
+                {% for row in pair %}
+                {% if not loop.first %}<td class="mq-coverage-gap"></td>{% endif %}
+                <td>
+                    <table class="mq-coverage-row">
+                        <tr>
+                            <td><span class="mq-coverage-label">{{ row.label }}</span><span class="mq-coverage-importance">{{ row.importance_label }}</span></td>
+                            <td class="mq-coverage-state">
+                                {% if row.assessed %}
+                                <span class="mq-pill mq-pill-assessed">Assessed</span>
+                                {% else %}
+                                <span class="mq-pill mq-pill-not-assessed">Not assessed</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+                {% if loop.last and pair|length == 1 %}<td class="mq-coverage-gap"></td><td></td>{% endif %}
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </table>
+        {% endif %}
+        <p class="mq-note">{{ copy.coverage_note }}</p>
+    </section>
+    {% endif %}
+
+    {% if not view.scores_withheld and view.report_tier == 'full' %}
     <section class="mq-block mq-role-alignment" aria-label="Role alignment">
-        <h2 class="mq-section-title">Role alignment</h2>
-        {% if view.role_alignment %}
+        {{ section_title('Role alignment') }}
+        {% if 'role_alignment' in view.held_sections %}
+        <p class="mq-fallback">{{ copy.held_section }}</p>
+        {% elif view.role_alignment %}
         <table class="mq-align-table">
             <thead>
                 <tr>
@@ -556,13 +715,16 @@
         {% else %}
         <p class="mq-fallback">Role alignment is not available for this report.</p>
         {% endif %}
-        <p class="mq-label-note">The labels in this section describe how the assessment results align with what the job asks. They are not scores, and they are not a pass or fail.</p>
+        <p class="mq-note mq-label-note">{{ copy.label_note }}</p>
     </section>
     {% endif %}
 
     {# ───────────── Page 2 onward ───────────── #}
     <section class="mq-section mq-results competency-section" aria-label="Results by assessment">
-        <h2 class="mq-section-title">Results by assessment</h2>
+        {{ section_title('Results by assessment') }}
+        {% if 'competency_breakdown' in view.held_sections or 'category_summaries' in view.held_sections %}
+        <p class="mq-fallback">{{ copy.held_section }}</p>
+        {% endif %}
         {% if view.groups %}
             {% for group in view.groups %}
         <article class="mq-group">
@@ -628,6 +790,9 @@
                         {% endfor %}
                     </ul>
                     {% endif %}
+                    {% for note in row.subscale_notes %}
+                    <p class="mq-subscale-note">{{ note }}</p>
+                    {% endfor %}
                     {% if row.summary %}
                     <p class="mq-score-summary">{{ row.summary }}</p>
                     {% endif %}
@@ -646,7 +811,7 @@
 
     {% if view.customs %}
     <section class="mq-section" aria-label="Technical assessment detail">
-        <h2 class="mq-section-title">Technical assessment detail</h2>
+        {{ section_title('Technical assessment detail') }}
         {% for q in view.customs %}
         <article class="mq-q-card avoid-break">
             <table class="mq-q-top">
@@ -693,8 +858,10 @@
         <tr>
             <td class="col-left">
                 <div class="mq-sr-col mq-sr-strengths strengths-block">
-                    <h2 class="mq-section-title">Strengths</h2>
-                    {% if view.strengths %}
+                    {{ section_title('Strengths') }}
+                    {% if 'strengths' in view.held_sections %}
+                    <p class="mq-fallback">{{ copy.held_section }}</p>
+                    {% elif view.strengths %}
                     <ul class="mq-list">
                         {% for item in view.strengths %}
                         <li>{{ item }}</li>
@@ -707,8 +874,10 @@
             </td>
             <td class="col-right">
                 <div class="mq-sr-col mq-sr-risks areas-block">
-                    <h2 class="mq-section-title">Areas to explore</h2>
-                    {% if view.risks %}
+                    {{ section_title('Areas to explore') }}
+                    {% if 'areas_to_explore' in view.held_sections %}
+                    <p class="mq-fallback">{{ copy.held_section }}</p>
+                    {% elif view.risks %}
                     <ul class="mq-list">
                         {% for item in view.risks %}
                         <li>{{ item }}</li>
@@ -722,35 +891,75 @@
         </tr>
     </table>
 
-    {% if not view.scores_withheld %}
-    <section class="mq-block mq-interview-focus" aria-label="Interview focus areas">
-        <h2 class="mq-section-title">Interview focus areas</h2>
-        {% if view.interview_focus %}
-        <ul class="mq-list">
-            {% for item in view.interview_focus %}
-            <li>{{ item }}</li>
-            {% endfor %}
-        </ul>
-        {% else %}
-        <p class="mq-fallback">No interview focus areas recorded yet.</p>
-        {% endif %}
+    {% if view.report_tier == 'full' and (view.work_environment or 'work_environment_notes' in view.held_sections) %}
+    <section class="mq-block mq-work-environment" aria-label="Work environment notes">
+        {{ section_title('Work environment notes', 'work_environment_notes') }}
+        {{ dot_list(view.work_environment, 'work_environment_notes') }}
     </section>
     {% endif %}
 
-    {% if view.verify_separately %}
+    {% if not view.scores_withheld %}
+    <section class="mq-section mq-interview-focus" aria-label="Interview focus areas">
+        {{ section_title('Interview focus areas', 'interview_focus_areas') }}
+        {% if 'interview_focus_areas' in view.held_sections %}
+        <p class="mq-fallback">{{ copy.held_section }}</p>
+        {% elif view.interview_focus %}
+        {% for item in view.interview_focus %}
+        <article class="mq-ifa-card">
+            <table class="mq-ifa-top">
+                <tr>
+                    <td><h3 class="mq-ifa-topic">{{ item.topic }}</h3></td>
+                    <td class="mq-ifa-index">{{ '%02d'|format(item.index) }}</td>
+                </tr>
+            </table>
+            {% if item.linked_to %}
+            <p class="mq-ifa-link{% if item.not_assessed %} mq-ifa-link-not-assessed{% endif %}">{{ item.linked_to }}</p>
+            {% endif %}
+            {% if item.why %}
+            <p class="mq-ifa-why">Why: {{ item.why }}</p>
+            {% endif %}
+            <div class="mq-ifa-ask">
+                <p class="mq-ifa-ask-label">Ask</p>
+                {% for question in item.questions %}
+                <p class="mq-ifa-question">&ldquo;{{ question }}&rdquo;</p>
+                {% endfor %}
+            </div>
+            {% if item.listen_for %}
+            <p class="mq-ifa-listen"><strong>Listen for:</strong> {{ item.listen_for }}</p>
+            {% endif %}
+        </article>
+        {% endfor %}
+        {% else %}
+        <p class="mq-fallback">No interview focus areas recorded yet.</p>
+        {% endif %}
+        <p class="mq-note mq-interview-note">{{ copy.interview_note }}</p>
+    </section>
+    {% endif %}
+
+    {% if view.report_tier == 'full' and (view.support_suggestions or 'support_suggestions' in view.held_sections) %}
+    <section class="mq-block mq-support" aria-label="Support suggestions">
+        {{ section_title('Support suggestions', 'support_suggestions') }}
+        {{ dot_list(view.support_suggestions, 'support_suggestions') }}
+    </section>
+    {% endif %}
+
+    {% if view.verify_separately or 'verify_separately' in view.held_sections %}
     <section class="mq-block mq-verify" aria-label="Verify separately">
-        <h2 class="mq-section-title">Verify separately</h2>
-        <ul class="mq-list">
-            {% for item in view.verify_separately %}
-            <li>{{ item }}</li>
-            {% endfor %}
-        </ul>
+        {{ section_title('Verify separately') }}
+        {{ dot_list(view.verify_separately, 'verify_separately') }}
+    </section>
+    {% endif %}
+
+    {% if view.reliability_notes or 'reliability_notes' in view.held_sections %}
+    <section class="mq-block mq-reliability" aria-label="Reliability notes">
+        {{ section_title('Reliability notes', 'reliability_notes') }}
+        {{ dot_list(view.reliability_notes, 'reliability_notes') }}
     </section>
     {% endif %}
 
     <section class="mq-responsible-use" aria-label="Responsible use">
-        <h2 class="mq-section-title">Responsible use</h2>
-        <p class="mq-responsible-use-text">This report is one input to be considered alongside the candidate's CV, interviews and references. It contains no hiring recommendation, fit score or ranking. Results reflect self-description and short tasks completed at one point in time, and they do not predict future behaviour. Candidates who need adjustments to take the assessments should be accommodated.</p>
+        {{ section_title('Responsible use') }}
+        <p class="mq-responsible-use-text">{{ copy.responsible_use }}</p>
     </section>
 </div>
 </body>
