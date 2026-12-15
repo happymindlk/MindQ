@@ -1,5 +1,7 @@
 """Domain errors for the candidate assessment path."""
 
+from app.synthesis_limits import MAX_CANDIDATE_SYNTHESIS_ATTEMPTS
+
 
 def is_schema_drift_error(exc: BaseException) -> bool:
     """True when the failure is a missing table/column, not a pooler glitch.
@@ -224,7 +226,7 @@ class SynthesisCapExceeded(Exception):
 
     detail = (
         "Report synthesis limit reached for this candidate "
-        "(maximum 3 synthesis attempts)."
+        f"(maximum {MAX_CANDIDATE_SYNTHESIS_ATTEMPTS} synthesis attempts)."
     )
 
     def __init__(self, detail: str | None = None) -> None:

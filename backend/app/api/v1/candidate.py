@@ -9,7 +9,6 @@ from app.database import get_db, retry_on_deadlock
 from app.jobs.enqueue import (
     enqueue_finalize_and_score_ai,
     enqueue_finalize_expired_assessment,
-    enqueue_refresh_report_synthesis,
 )
 from app.models.candidate import Candidate
 from app.schemas.candidate import CandidateTestResponse
@@ -296,14 +295,11 @@ async def autosave(
     except AssessmentTimeExpiredError as exc:
         if exc.auto_finalized:
             # Late autosave finalized the module: queue scoring exactly as a
-            # normal submit does, or it would stay unscored forever.
+            # normal submit does, or it would stay unscored forever. That job
+            # queues report synthesis itself once scores are settled.
             await enqueue_finalize_and_score_ai(
                 candidate.id, save_data.assessment_id, await_inline=False
             )
-            if exc.package_complete:
-                await enqueue_refresh_report_synthesis(
-                    candidate.id, await_inline=False
-                )
         _raise_integrity(exc)
     except (
         AssessmentNotFoundError,
@@ -355,13 +351,12 @@ async def submit_test(
         PackageClosedError,
     ) as exc:
         _raise_integrity(exc)
+    # Scoring, technical grading and then (when the package is complete) the
+    # single narrative synthesis run all happen on this one job. Queueing a
+    # separate refresh here raced it and burned capped synthesis attempts.
     await enqueue_finalize_and_score_ai(
         candidate.id, assessment_id, await_inline=False
     )
-    # package_complete is completed_count == total_count for this package.
-    # Queue narrative synthesis on the worker; do not wait on Gemini here.
-    if package_complete:
-        await enqueue_refresh_report_synthesis(candidate.id, await_inline=False)
     # Scores stay server-side: echoing them lets candidates calibrate answers
     # across modules or share keyed results.
     return {

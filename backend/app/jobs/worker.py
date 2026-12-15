@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.database import engine
-from app.jobs.settings import redis_settings_from_url
+from app.jobs.settings import adopt_arq_pool, redis_settings_from_url
 from app.jobs.tasks import (
     TASK_FUNCTIONS,
     task_reconcile_unscored,
@@ -43,6 +43,9 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             exc_info=True,
             extra={"event": "arq_worker_db_warmup_failed"},
         )
+    # Share ARQ's Redis connection with enqueue helpers and Redis locks
+    # (synthesis run lock, follow-up refreshes) running inside jobs.
+    adopt_arq_pool(ctx.get("redis"))
     ctx["worker_started"] = True
 
 
@@ -53,6 +56,7 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
         ctx: ARQ worker context dict.
     """
     del ctx
+    adopt_arq_pool(None)
     shutdown_gemini_executor()
     await engine.dispose()
     logger.info("arq_worker_stopped", extra={"event": "arq_worker_stopped"})

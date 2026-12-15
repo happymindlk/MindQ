@@ -107,7 +107,7 @@
     - `aws sesv2 get-email-identity --email-identity mindqtalent.com --region ap-southeast-2 --query DkimAttributes.Status` returns `SUCCESS`.
     - `dig +short TXT mindqtalent.com` shows the SPF record.
     - `dig +short TXT _dmarc.mindqtalent.com` shows the DMARC record.
-- [ ] **AI Synthesis Caps & Prompt Guardrails:** Verify Gemini API timeouts, the 3-attempt synthesis cap (`synthesis_attempt_count`), prompt-fencing against candidate prompt injection, and banned-language review holds (`BannedLanguageError`) fail gracefully without blocking deterministic scores.  
+- [ ] **AI Synthesis Caps & Prompt Guardrails:** Verify Gemini API timeouts, the 5-attempt synthesis cap (`synthesis_attempt_count`, refunded when no completion came back; ops reset via `POST /admin/candidates/{id}/synthesis/reset`), prompt-fencing against candidate prompt injection, and banned-language review holds (`BannedLanguageError`) fail gracefully without blocking deterministic scores.  
   - **Status:** 🟡 Code-verified.
     - 30-second Gemini timeout.
     - The 3-attempt cap is enforced in one atomic database update.

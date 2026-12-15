@@ -100,6 +100,21 @@ async def close_arq_pool() -> None:
         logger.info("arq_pool_closed", extra={"event": "arq_pool_closed"})
 
 
+def adopt_arq_pool(pool: ArqRedis | None) -> None:
+    """Register a pool this module does not own (the ARQ worker's own Redis).
+
+    The worker never calls ``open_arq_pool``; without this, ``get_arq_pool``
+    is ``None`` there, so Redis locks fell back to process memory and
+    follow-up enqueues silently ran inline or were dropped. ``close_arq_pool``
+    must not be used on an adopted pool: ARQ closes it on shutdown.
+
+    Args:
+        pool: ``ctx["redis"]`` from the worker, or ``None`` to unregister.
+    """
+    global _pool
+    _pool = pool
+
+
 def set_arq_pool_for_tests(pool: ArqRedis | None) -> None:
     """Replace the process pool (unit tests / fakes only).
 
