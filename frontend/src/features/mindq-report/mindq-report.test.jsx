@@ -414,6 +414,9 @@ describe('MindQReport', () => {
       const { container } = render(<MindQReport data={GENERATING} />);
       expect(container.querySelector('.mq-skeleton')).toBeNull();
       expect(screen.getByText(/still being prepared/i)).toBeInTheDocument();
+      expect(screen.getByText(/added to this report automatically/i)).toBeInTheDocument();
+      // Insights arrive on their own; never ask the reader to refresh by hand.
+      expect(document.body.textContent).not.toMatch(/refresh/i);
       expect(screen.queryByText('Preparing competency insights…')).toBeNull();
       expect(screen.getByText('No strengths recorded yet.')).toBeInTheDocument();
     });
