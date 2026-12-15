@@ -51,7 +51,7 @@ export default function CandidateReportPreview() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 print:space-y-0">
       <div className="print:hidden">
         <PageHeader
           title={data?.candidate_full_name || REPORT_TITLE}
@@ -85,7 +85,7 @@ export default function CandidateReportPreview() {
 
       {!loading && !error && data && (
         <div className="overflow-x-auto py-2 print:overflow-visible print:p-0">
-          <div className="mx-auto w-full max-w-[210mm] overflow-hidden rounded-sm bg-white px-[16mm] pb-6 pt-0 shadow-lg ring-1 ring-black/5 print:max-w-none print:px-0 print:py-0 print:overflow-visible print:shadow-none print:ring-0">
+          <div className="mx-auto w-full max-w-[210mm] overflow-hidden rounded-sm bg-white px-[16mm] pb-6 pt-0 shadow-lg ring-1 ring-black/5 print:max-w-none print:px-0 print:py-0 print:overflow-visible print:rounded-none print:shadow-none print:ring-0">
             <MindQReport data={data} narrativeLoading={narrativeLoading} />
           </div>
         </div>
