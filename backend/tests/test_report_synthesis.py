@@ -33,6 +33,7 @@ from app.services.report_synthesis import (
     resolve_category,
     score_band,
 )
+from tests.v6_fixtures import interview_items
 
 DONE = datetime(2026, 10, 1, 9, 0, tzinfo=timezone.utc)
 
@@ -51,7 +52,7 @@ _BASE_NARRATIVE = {
         "May settle well with clear ownership.",
         "May prefer steady collaboration.",
     ],
-    "interview_focus_areas": ["Priority handling.", "Analytical trade-offs.", "Team pace."],
+    "interview_focus_areas": interview_items(4),
     "verify_separately": [],
     "support_suggestions": [],
     "reliability_notes": [],
@@ -651,7 +652,8 @@ def test_synthesis_bullets_drop_blank_and_non_list_values() -> None:
 
 def test_gemini_json_schema_matches_pydantic_model() -> None:
     schema_fields = set(REPORT_NARRATIVE_JSON_SCHEMA["properties"])
-    assert schema_fields == set(ReportNarrative.model_fields)
+    # held_sections is set by code after review checks, never by Gemini.
+    assert schema_fields == set(ReportNarrative.model_fields) - {"held_sections"}
     item_fields = set(
         REPORT_NARRATIVE_JSON_SCHEMA["properties"]["competency_breakdown"]["items"]["properties"]
     )

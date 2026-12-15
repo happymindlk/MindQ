@@ -40,6 +40,7 @@ from app.services.jd_scoring import (
 )
 from app.services.report_service import ReportService
 from app.services.report_synthesis import ModuleOutcome
+from tests.v6_fixtures import coverage_for, interview_items
 
 # Temporary alias so older local helpers keep compiling during migration.
 ReportSynthesis = ReportNarrative
@@ -90,11 +91,7 @@ VALID_SYNTHESIS = {
         "May settle well in roles with clear analytical ownership.",
         "May prefer steady collaboration over constant switching.",
     ],
-    "interview_focus_areas": [
-        "How they approach ambiguous analytical trade-offs.",
-        "Comfort with shifting priorities.",
-        "How they use judgment under time pressure.",
-    ],
+    "interview_focus_areas": interview_items(4),
     "verify_separately": ["Required SQL experience"],
     "support_suggestions": ["Pair on first complex analytical delivery"],
     "reliability_notes": ["Open-ended evidence is thin for this package."],
@@ -113,6 +110,15 @@ VALID_SYNTHESIS = {
             "summary": "Strong quantitative reasoning for the role. Applies structured logic consistently.",
         }
     ],
+}
+VALID_SYNTHESIS["priority_coverage"] = coverage_for(
+    VALID_SYNTHESIS["role_alignment"], assessed=False
+)
+# For service tests whose outcomes include a CogniCheck result (cap_analytical
+# is then assessed, per the v6 mapping table).
+VALID_SYNTHESIS_ASSESSED = {
+    **VALID_SYNTHESIS,
+    "priority_coverage": coverage_for(VALID_SYNTHESIS["role_alignment"], assessed=True),
 }
 
 LEGACY_FIT = {
@@ -133,6 +139,7 @@ def _prompt(**overrides):
         "package_title": "Eng pack",
         "assessment_scores_json": '[{"assessment_key":"A1","score":80}]',
         "evidence_json": '{"title":"Math"}',
+        "report_tier": "full",
     }
     kwargs.update(overrides)
     return build_user_prompt(**kwargs)
@@ -147,17 +154,19 @@ def test_prompt_does_not_embed_json_schema():
     assert '"type": "object"' not in prompt
     assert "required" not in prompt
     assert "interview_questions" not in SYSTEM_INSTRUCTION
-    assert "Never write interview questions, scripts or conversation prompts." in SYSTEM_INSTRUCTION
 
 
 @pytest.mark.parametrize(
     "instruction",
     [
         "No hiring decision. Never recommend hiring, rejecting, advancing or holding a candidate.",
-        "areas_to_explore: 3-6 single-sentence bullets.",
+        "Each is a topic worth understanding better for this job, written as a work tendency",
         "cognicheck: 16 timed reasoning questions. The total is the only result.",
         "category_summaries: one entry per psychometric category (Cognitive, Personality, Behavioral) present in assessment_scores",
-        "job_description is HR-supplied text shown inside a candidate_response_data block.",
+        "job_description is HR-supplied text shown inside an untrusted_data block.",
+        "10. A missing assessment is never evidence.",
+        "- essentials (Plan A, one assessment per category): the report is shorter and says plainly what was not covered.",
+        "- listen_for: one sentence describing the kind of evidence a well-supported answer would contain",
         "Do not describe the candidate with these words: emotional, emotionally, nervous, anxiety, fragile, weak, cold, aggressive, fail, failed, high risk.",
         'never "emotional stability" or anything with "emotional".',
     ],
@@ -178,7 +187,7 @@ def test_prompt_falls_back_to_package_title_without_role():
 
 
 def test_prompt_version_is_report_synthesis():
-    assert PROMPT_VERSION == "mindq-report-v5.1"
+    assert PROMPT_VERSION == "mindq-report-v6"
 
 
 def test_build_evidence_strips_answer_keys():
@@ -442,9 +451,8 @@ def test_hard_list_retries_twice_then_holds_with_placeholder_summary():
     # Initial attempt + two hard-list retries.
     assert calls["n"] == 3
     assert BANNED_LANGUAGE_ERROR in str(exc.value)
-    assert exc.value.narrative.executive_summary == (
-        "This summary is being prepared by the MindQ team"
-    )
+    # v6 section 9.2: only the affected section is held; text is kept for review.
+    assert exc.value.narrative.held_sections == ["areas_to_explore"]
     assert exc.value.narrative.strengths == VALID_SYNTHESIS["strengths"]
 
 
@@ -568,7 +576,7 @@ def test_report_synthesis_hard_list_logs_field_and_context(caplog):
             )
 
     logged = "\n".join(record.getMessage() for record in caplog.records)
-    assert "report_synthesis_attempt_failed" in logged
+    assert "report_synthesis_wording_match severity=hard" in logged
     assert "field=executive_summary" in logged
     assert "match=dishonest" in logged
     assert "demonstrates dishonest answers when describing" in logged
@@ -615,9 +623,10 @@ def test_resolve_job_description_prefers_description():
 
 def test_resolve_job_description_falls_back_to_role_then_title():
     with_role = SimpleNamespace(description="", title="Pack", target_role="Data Analyst")
-    assert "Role: Data Analyst" in resolve_job_description(with_role)
+    # v6 job description format: question line, then the answer.
+    assert resolve_job_description(with_role) == "Job title\nData Analyst"
     title_only = SimpleNamespace(description=None, title="Junior Data Analyst", target_role=None)
-    assert "Role: Junior Data Analyst" in resolve_job_description(title_only)
+    assert resolve_job_description(title_only) == "Job title\nJunior Data Analyst"
     assert resolve_job_description(None) == ""
 
 
@@ -1261,7 +1270,7 @@ async def test_get_or_evaluate_retries_failed_row_and_records_served_model(monke
 
     def complete(_prompt: str) -> str:
         calls["n"] += 1
-        return ModelText.tagged(json.dumps(VALID_SYNTHESIS), "gemini-3.5-flash", usage)
+        return ModelText.tagged(json.dumps(VALID_SYNTHESIS_ASSESSED), "gemini-3.5-flash", usage)
 
     evaluation, status = await JdScoringService.get_or_evaluate(
         session, complete=complete, **kwargs
@@ -1308,7 +1317,7 @@ async def test_get_or_evaluate_releases_db_before_gemini_and_writes_on_fresh_ses
         events.append("gemini")
         assert "rollback" in events
         assert "write_enter" not in events
-        return json.dumps(VALID_SYNTHESIS)
+        return json.dumps(VALID_SYNTHESIS_ASSESSED)
 
     evaluation, status = await JdScoringService.get_or_evaluate(
         read_session, complete=complete, **_scoring_kwargs()
@@ -1440,7 +1449,7 @@ async def test_score_change_invalidates_cached_synthesis(monkeypatch):
 
     def complete(_prompt: str) -> str:
         calls["n"] += 1
-        return json.dumps(VALID_SYNTHESIS)
+        return json.dumps(VALID_SYNTHESIS_ASSESSED)
 
     _evaluation, status = await JdScoringService.get_or_evaluate(
         session, complete=complete, **kwargs

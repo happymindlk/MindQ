@@ -110,6 +110,7 @@ def test_prompt_builder_wraps_candidate_answers_in_candidate_response_data():
         competency="Databases",
     )
     jd = jd_prompt.build_user_prompt(
+        report_tier="full",
         target_role="Engineer",
         job_description="Build APIs",
         candidate_name="Alex",

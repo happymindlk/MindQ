@@ -1,4 +1,4 @@
-"""Gemini structured output for the MindQ Report synthesis. Isolated from HTTP schemas.
+"""Gemini structured output for the MindQ Report synthesis (prompt v6). Isolated from HTTP schemas.
 
 Gemini writes prose only. Scores, categories, and averages are computed
 server-side and never round-trip through the model, so a hallucinated number
@@ -44,6 +44,36 @@ ALIGNMENT_LABELS: dict[Alignment, str] = {
     "results_partly_align": "Results partly align",
     "results_show_less_alignment": "Results show less alignment",
     "not_assessed": "Not assessed",
+}
+
+# Display labels from the v6 CAPABILITIES table (code-printed, never Gemini's).
+CAPABILITY_LABELS: dict[str, str] = {
+    "cap_analytical": "Analytical thinking and problem solving",
+    "cap_judgment": "Sound workplace judgement",
+    "cap_initiative": "Initiative and ownership",
+    "cap_collaboration": "Teamwork and cooperation",
+    "cap_influence": "Leading and influencing",
+    "cap_relationships": "Building relationships and communicating",
+    "cap_organisation": "Organisation and dependability",
+    "cap_composure": "Composure under pressure and change",
+    "cap_curiosity": "Curiosity and creative thinking",
+    "cap_integrity": "Integrity and fairness",
+}
+
+# Instruments whose results inform each capability (v6 CAPABILITIES table,
+# primary and supporting together). A capability counts as assessed only when
+# one of these is present in assessment_scores.
+CAPABILITY_SOURCES: dict[str, frozenset[str]] = {
+    "cap_analytical": frozenset({"cognicheck", "crt"}),
+    "cap_judgment": frozenset({"sjt", "crt", "mini_ipip"}),
+    "cap_initiative": frozenset({"personal_initiative", "mini_ipip"}),
+    "cap_collaboration": frozenset({"ipip_ipc", "mini_ipip", "sjt"}),
+    "cap_influence": frozenset({"ipip_ipc", "mini_ipip", "sjt"}),
+    "cap_relationships": frozenset({"ipip_ipc", "mini_ipip"}),
+    "cap_organisation": frozenset({"mini_ipip", "sjt"}),
+    "cap_composure": frozenset({"mini_ipip", "sjt"}),
+    "cap_curiosity": frozenset({"mini_ipip", "personal_initiative"}),
+    "cap_integrity": frozenset({"hexaco_hh", "sjt"}),
 }
 
 CAPABILITY_KEYS: frozenset[str] = frozenset(
@@ -99,6 +129,10 @@ def first_sentence(text: str) -> str:
         ):
             return cleaned[: index + 1]
     return cleaned if cleaned.endswith(_SENTENCE_END) else f"{cleaned}."
+
+
+def _clean_text(value: Any) -> str:
+    return fix_indefinite_articles(" ".join(str(value or "").split()))
 
 
 def _clean_bullet_list(value: Any) -> list[str]:
@@ -188,8 +222,71 @@ class RoleAlignmentItem(BaseModel):
     )
 
 
+class CoverageItem(BaseModel):
+    """Whether a completed assessment informs one job priority (both tiers)."""
+
+    capability_key: CapabilityKey
+    capability_label: str
+    importance: Importance
+    assessed: bool
+
+
+class InterviewFocusItem(BaseModel):
+    """One concrete interview focus area (v6)."""
+
+    topic: str = Field(min_length=1, description="Short noun phrase.")
+    linked_to: str = Field(
+        min_length=1, description="The job element, in HR's words where possible."
+    )
+    why: str = Field(min_length=1, description="One sentence for the interviewer.")
+    questions: list[str] = Field(
+        min_length=1, max_length=2, description="Open, job-related questions."
+    )
+    listen_for: str = Field(
+        min_length=1,
+        description="One sentence on the evidence a well-supported answer contains.",
+    )
+
+    @field_validator("topic", "linked_to", "why", "listen_for", mode="before")
+    @classmethod
+    def normalize_text(cls, value: Any) -> str:
+        return _clean_text(value)
+
+    @field_validator("questions", mode="before")
+    @classmethod
+    def clean_questions(cls, value: Any) -> list[str]:
+        # Code prints the quotation marks, so strip any the model added.
+        return [
+            item.strip("\"“”").strip()
+            for item in _clean_bullet_list(value)
+            if item.strip("\"“”").strip()
+        ]
+
+
+# Top-level sections code can hold for review (v6 section 9.2). A held section
+# is blanked and the renderer prints the "being prepared" placeholder instead.
+HOLDABLE_SECTIONS: frozenset[str] = frozenset(
+    {
+        "headline",
+        "key_takeaways",
+        "executive_summary",
+        "priority_coverage",
+        "role_alignment",
+        "competency_breakdown",
+        "category_summaries",
+        "strengths",
+        "areas_to_explore",
+        "work_environment_notes",
+        "interview_focus_areas",
+        "verify_separately",
+        "support_suggestions",
+        "reliability_notes",
+    }
+)
+
+
 class ReportNarrative(BaseModel):
-    """Narrative fields of the MindQ Report produced by Gemini (v5.1).
+    """Narrative fields of the MindQ Report produced by Gemini (v6).
 
     Deliberately has no fit score or hiring recommendation: MindQ does not make
     employment decisions, and the report disclaimer says so.
@@ -198,23 +295,26 @@ class ReportNarrative(BaseModel):
     headline: str = Field(min_length=1)
     key_takeaways: list[str] = Field(min_length=3, max_length=3)
     executive_summary: str = Field(min_length=1)
+    priority_coverage: list[CoverageItem] = Field(default_factory=list)
+    # Full tier only; must be empty on the essentials tier (checked in code).
     role_alignment: list[RoleAlignmentItem] = Field(default_factory=list)
     competency_breakdown: list[CompetencyBreakdownItem] = Field(default_factory=list)
     category_summaries: list[CategorySummary] = Field(default_factory=list)
-    strengths: list[str] = Field(min_length=3, max_length=6)
-    areas_to_explore: list[str] = Field(min_length=3, max_length=6)
-    work_environment_notes: list[str] = Field(min_length=2, max_length=4)
-    interview_focus_areas: list[str] = Field(min_length=3, max_length=5)
+    strengths: list[str] = Field(min_length=2, max_length=6)
+    areas_to_explore: list[str] = Field(min_length=2, max_length=6)
+    work_environment_notes: list[str] = Field(default_factory=list, max_length=4)
+    interview_focus_areas: list[InterviewFocusItem] = Field(min_length=3, max_length=6)
     verify_separately: list[str] = Field(default_factory=list)
     support_suggestions: list[str] = Field(default_factory=list, max_length=3)
     reliability_notes: list[str] = Field(default_factory=list)
+    # Set by code (never by Gemini) when a section is held for review.
+    held_sections: list[str] = Field(default_factory=list)
 
     @field_validator(
         "key_takeaways",
         "strengths",
         "areas_to_explore",
         "work_environment_notes",
-        "interview_focus_areas",
         "verify_separately",
         "support_suggestions",
         "reliability_notes",
@@ -231,6 +331,24 @@ class ReportNarrative(BaseModel):
         if not cleaned:
             raise ValueError("must not be blank")
         return cleaned
+
+    def without_held_sections(self) -> ReportNarrative:
+        """Copy with every held section emptied, for client-facing payloads.
+
+        The stored narrative keeps the original text for the MindQ team; the
+        client never receives a held section's content, only the placeholder
+        the renderer prints for each name in ``held_sections``.
+
+        Returns:
+            A copy (unvalidated, so empty required lists are allowed).
+        """
+        held = [name for name in self.held_sections if name in HOLDABLE_SECTIONS]
+        if not held:
+            return self
+        blank: dict[str, Any] = {}
+        for name in held:
+            blank[name] = "" if isinstance(getattr(self, name), str) else []
+        return self.model_copy(update=blank)
 
     def summaries_by_key(self) -> dict[str, str]:
         """Map ``assessment_key`` → sentence (first occurrence wins).
@@ -278,6 +396,30 @@ REPORT_NARRATIVE_JSON_SCHEMA: dict = {
         "headline": {"type": "string"},
         "key_takeaways": {"type": "array", "items": {"type": "string"}},
         "executive_summary": {"type": "string"},
+        "priority_coverage": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "capability_key": {
+                        "type": "string",
+                        "enum": sorted(CAPABILITY_KEYS),
+                    },
+                    "capability_label": {"type": "string"},
+                    "importance": {
+                        "type": "string",
+                        "enum": ["critical", "important", "helpful"],
+                    },
+                    "assessed": {"type": "boolean"},
+                },
+                "required": [
+                    "capability_key",
+                    "capability_label",
+                    "importance",
+                    "assessed",
+                ],
+            },
+        },
         "role_alignment": {
             "type": "array",
             "items": {
@@ -363,7 +505,20 @@ REPORT_NARRATIVE_JSON_SCHEMA: dict = {
         "strengths": {"type": "array", "items": {"type": "string"}},
         "areas_to_explore": {"type": "array", "items": {"type": "string"}},
         "work_environment_notes": {"type": "array", "items": {"type": "string"}},
-        "interview_focus_areas": {"type": "array", "items": {"type": "string"}},
+        "interview_focus_areas": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "topic": {"type": "string"},
+                    "linked_to": {"type": "string"},
+                    "why": {"type": "string"},
+                    "questions": {"type": "array", "items": {"type": "string"}},
+                    "listen_for": {"type": "string"},
+                },
+                "required": ["topic", "linked_to", "why", "questions", "listen_for"],
+            },
+        },
         "verify_separately": {"type": "array", "items": {"type": "string"}},
         "support_suggestions": {"type": "array", "items": {"type": "string"}},
         "reliability_notes": {"type": "array", "items": {"type": "string"}},
@@ -372,6 +527,7 @@ REPORT_NARRATIVE_JSON_SCHEMA: dict = {
         "headline",
         "key_takeaways",
         "executive_summary",
+        "priority_coverage",
         "role_alignment",
         "competency_breakdown",
         "category_summaries",
