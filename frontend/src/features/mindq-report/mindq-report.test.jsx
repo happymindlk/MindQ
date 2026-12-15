@@ -8,8 +8,10 @@ import {
   FOOTER_NOTICE,
   FOOTER_NOTICE_PREFIX,
   FOOTER_NOTICE_SUFFIX,
+  ALIGNMENT_LABEL_NOTE,
   REPORT_TITLE,
   RESPONSIBLE_USE_STATEMENT,
+  ROLE_ALIGNMENT_EMPTY,
 } from './report-copy';
 
 const SPEC_FOOTER =
@@ -161,10 +163,12 @@ describe('MindQReport', () => {
     const items = within(cognitive).getAllByRole('listitem');
     expect(items).toHaveLength(2);
     expect(within(items[0]).getByText('Numerical Reasoning')).toBeInTheDocument();
-    expect(within(items[0]).getByText('90%')).toBeInTheDocument();
+    // Bars carry the score; the text beside them is band wording, never a percentage.
+    expect(items[0].textContent).not.toMatch(/%/);
     expect(within(items[0]).getByText('Numerical Reasoning summary sentence.')).toBeInTheDocument();
     expect(items[0].querySelector('.mq-bar-fill')).toHaveStyle({ width: '90%' });
-    expect(items[0].querySelector('.mq-score-value')).toHaveClass('mq-score-value');
+    // No band in the payload → no value text beside the bar (never a bare score).
+    expect(items[0].querySelector('.mq-score-value')).toBeNull();
   });
 
   it('renders every Mini-IPIP subscale from score_details including Extraversion', () => {
@@ -241,7 +245,9 @@ describe('MindQReport', () => {
         }}
       />,
     );
-    expect(screen.getByText('100 · Very high')).toBeInTheDocument();
+    // A bare number (a percentage position) is dropped; counts and bands stay.
+    expect(screen.getByText('Very high')).toBeInTheDocument();
+    expect(screen.queryByText(/100/)).toBeNull();
     expect(screen.getByText('2 of 3 · Mostly reflective')).toBeInTheDocument();
     expect(screen.getByText('16/24 · Generally sound')).toBeInTheDocument();
     container.querySelectorAll('.mq-score-value').forEach((badge) => {
@@ -282,7 +288,7 @@ describe('MindQReport', () => {
     const first = container.querySelector('.mq-first-page');
     expect(first).toHaveAttribute('data-pdf-block');
     expect(first).toHaveClass('break-inside-avoid', 'print:break-inside-avoid', 'print:break-after-auto');
-    expect(within(first).getByRole('heading', { name: 'Executive Summary' })).toBeInTheDocument();
+    expect(within(first).getByRole('heading', { name: 'Executive summary' })).toBeInTheDocument();
     expect(within(first).queryByRole('region', { name: 'Category scores' })).not.toBeInTheDocument();
 
     container.querySelectorAll('article.mq-group').forEach((group) => {
@@ -293,9 +299,9 @@ describe('MindQReport', () => {
     expect(container.querySelectorAll('[data-pdf-row]')).toHaveLength(3);
   });
 
-  it('keeps the breakdown title attached to the first group', () => {
+  it('keeps the results title attached to the first group', () => {
     render(<MindQReport data={BASE} />);
-    const title = screen.getByRole('heading', { name: 'Competency Breakdown' });
+    const title = screen.getByRole('heading', { name: 'Results by assessment' });
     const wrapper = title.parentElement;
     expect(wrapper).toHaveAttribute('data-pdf-block');
     expect(within(wrapper).getByRole('heading', { name: 'Cognitive' })).toBeInTheDocument();
@@ -675,3 +681,161 @@ describe('MindQReport', () => {
     });
   });
 });
+
+describe('MindQReport design-guide layout', () => {
+  const NARRATIVE = {
+    ...BASE,
+    headline: 'Results align most clearly with the analytical demands of the role.',
+    key_takeaways: [
+      'Reasoning results align with the critical analytical priority.',
+      'Pace under shifting priorities is worth exploring.',
+      'Self-report results deserve moderate weight.',
+    ],
+    role_alignment: [
+      {
+        capability_key: 'cap_initiative',
+        capability_label: 'Initiative and ownership',
+        importance: 'helpful',
+        alignment: 'not_assessed',
+        alignment_label: 'Not assessed',
+        confidence: 'low',
+        evidence: 'No initiative measure was completed.',
+      },
+      {
+        capability_key: 'cap_analytical',
+        capability_label: 'Analytical thinking and problem solving',
+        importance: 'critical',
+        alignment: 'results_strongly_align',
+        alignment_label: 'Results strongly align',
+        confidence: 'high',
+        evidence: 'CogniCheck suggests confident reasoning.',
+      },
+      {
+        capability_key: 'cap_judgment',
+        capability_label: 'Sound workplace judgement',
+        importance: 'important',
+        alignment: 'results_show_less_alignment',
+        alignment_label: 'Results show less alignment',
+        confidence: 'moderate',
+        evidence: 'SJT results sit mid-scale.',
+      },
+      { capability_key: 'bogus', capability_label: 'Broken', alignment: 'pass', importance: 'critical' },
+    ],
+    interview_focus_areas: ['Prioritising when deadlines collide', 'Escalation choices'],
+    verify_separately: ['SQL proficiency'],
+  };
+
+  it('puts name, headline callout, three takeaways, summary and role alignment on page 1', () => {
+    const { container } = render(<MindQReport data={NARRATIVE} />);
+    const first = container.querySelector('.mq-first-page');
+    expect(within(first).getByText(NARRATIVE.headline)).toHaveClass('mq-headline');
+    const cards = first.querySelectorAll('.mq-takeaway-card');
+    expect(cards).toHaveLength(3);
+    expect(cards[1]).toHaveTextContent('Pace under shifting priorities is worth exploring.');
+    const titles = [...container.querySelectorAll('h2')].map((h) => h.textContent);
+    expect(titles).toEqual([
+      'Executive summary',
+      'Role alignment',
+      'Results by assessment',
+      'Strengths',
+      'Areas to explore',
+      'Interview focus areas',
+      'Verify separately',
+      'Responsible use',
+    ]);
+  });
+
+  it('orders role alignment Critical first with code-printed violet labels and the label note', () => {
+    const { container } = render(<MindQReport data={NARRATIVE} />);
+    const section = screen.getByRole('region', { name: 'Role alignment' });
+    const rows = within(section).getAllByRole('row').slice(1);
+    expect(rows.map((r) => within(r).getByRole('rowheader').textContent)).toEqual([
+      'Analytical thinking and problem solving',
+      'Sound workplace judgement',
+      'Initiative and ownership',
+    ]);
+    expect(within(rows[0]).getByText('Results strongly align')).toHaveClass(
+      'mq-align-results_strongly_align',
+    );
+    expect(within(rows[1]).getByText('Results show less alignment')).toHaveClass(
+      'mq-align-results_show_less_alignment',
+    );
+    expect(within(rows[2]).getByText('Not assessed')).toHaveClass('mq-align-not_assessed');
+    expect(within(rows[0]).getByText('High confidence')).toBeInTheDocument();
+    expect(within(section).getByText(ALIGNMENT_LABEL_NOTE)).toBeInTheDocument();
+    const table = within(section).getByRole('table');
+    expect(table.textContent).not.toMatch(/\bpass\b|\bfail\b|Broken/i);
+    expect(container.textContent).not.toContain('Broken');
+  });
+
+  it('renders interview focus areas, verify separately and the responsible-use box', () => {
+    render(<MindQReport data={NARRATIVE} />);
+    const focus = screen.getByRole('region', { name: 'Interview focus areas' });
+    expect(within(focus).getAllByRole('listitem')).toHaveLength(2);
+    const verify = screen.getByRole('region', { name: 'Verify separately' });
+    expect(within(verify).getByText('SQL proficiency')).toBeInTheDocument();
+    const use = screen.getByRole('region', { name: 'Responsible use' });
+    expect(within(use).getByText(RESPONSIBLE_USE_STATEMENT)).toBeInTheDocument();
+  });
+
+  it('hides verify separately when empty and shows calm fallbacks for missing narrative', () => {
+    render(<MindQReport data={BASE} />);
+    expect(screen.queryByRole('region', { name: 'Verify separately' })).toBeNull();
+    expect(container_text()).not.toMatch(/\bAI\b/);
+    expect(screen.getByText(ROLE_ALIGNMENT_EMPTY)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Key takeaways' })).toBeNull();
+  });
+
+  it('shows skeletons for the new page-1 sections while insights are prepared', () => {
+    render(
+      <MindQReport
+        data={{ ...BASE, synthesis_status: 'generating', executive_summary: '' }}
+        narrativeLoading
+      />,
+    );
+    expect(screen.getByRole('status', { name: 'Preparing headline' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Preparing key takeaway 1' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Preparing role alignment' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('status', { name: 'Preparing interview focus areas' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(ROLE_ALIGNMENT_EMPTY)).toBeNull();
+  });
+
+  it('omits role alignment and interview focus while scores are withheld', () => {
+    render(<MindQReport data={{ ...BASE, scores_withheld: true, synthesis_status: 'pending' }} />);
+    expect(screen.queryByRole('region', { name: 'Role alignment' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Interview focus areas' })).toBeNull();
+  });
+
+  it('shows band text only beside facet bars and uses the Q icon in the footer', () => {
+    const { container } = render(
+      <MindQReport
+        data={{
+          ...BASE,
+          competency_breakdown: [
+            {
+              category: 'Personality',
+              assessment_name: 'Mini-IPIP',
+              score: null,
+              score_kind: 'traits',
+              subscales: [
+                { name: 'Agreeableness', position_pct: 62.5, band_label: 'Moderate' },
+                { name: 'Conscientiousness', position_pct: 81, band_label: 'High' },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+    const values = [...container.querySelectorAll('.mq-subscale-value')].map((v) => v.textContent);
+    expect(values).toEqual(['Moderate', 'High']);
+    expect(container.querySelector('.mq-results').textContent).not.toMatch(/%/);
+    expect(container.querySelector('.mq-footer .mq-brand-icon')).toBeTruthy();
+    expect(container.querySelector('.mq-topbar')).toBeTruthy();
+  });
+});
+
+function container_text() {
+  return document.body.textContent;
+}

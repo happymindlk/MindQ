@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -685,12 +686,14 @@ def test_report_html_renders_synthesis_without_fit_or_recommendation():
     assert "This report is merely an analysis of assessment results." in html
     assert "no hiring recommendation, fit score or ranking" in html
     assert "Strong quantitative pillar overall." in html
-    assert 'font-family: "Poppins"' in html
-    assert "max-width: 180mm" in html
+    assert 'font-family: "Bricolage Grotesque"' in html
+    assert "max-width: 178mm" in html
     assert "mq-bar-fill" in html
     assert "mq-score-item" in html
     assert 'size: A4 portrait' in html
-    assert "file:///" in html and "Poppins-Regular.ttf" in html
+    assert "file:///" in html and "BricolageGrotesque-Regular.ttf" in html
+    assert "mindq-mark-light.png" in html
+    assert "running(mqfooter)" in html
     # Company address / support footer is email-only (not on reports).
     assert "support@mindqtalent.com" not in html
     assert "World Trade Center, Colombo 01" not in html
@@ -747,7 +750,7 @@ def test_report_html_renders_mini_ipip_subscale_bars():
     )
     assert "Extraversion" in html
     assert "mq-bar-fill" in html
-    assert "60%" in html
+    assert "60%" not in html  # band text only beside bars
     assert "100%" in html
     assert "Pat completed Mini-IPIP" not in html
 
@@ -1490,3 +1493,60 @@ def test_evaluation_is_ok_treats_legacy_rows_without_status_as_ok():
     assert evaluation_is_ok(SimpleNamespace(payload=VALID_SYNTHESIS))
     assert not evaluation_is_ok(None)
     assert not evaluation_is_ok(SimpleNamespace(status=EVAL_STATUS_OK, payload={}))
+
+
+def test_report_html_follows_design_guide_layout():
+    html = ReportService.render_report_html(
+        {
+            "candidate_id": "00000000-0000-0000-0000-000000000001",
+            "candidate_full_name": "Jane Doe",
+            "candidate_email": "jane@example.com",
+            "target_role": "Analyst",
+            "company_name": "Acme",
+            "synthesis_status": "ok",
+            "total_assessments_completed": 1,
+            "headline": "Results align with the analytical priority.",
+            "key_takeaways": ["Takeaway one.", "Takeaway two.", "Takeaway three."],
+            "executive_summary": "Summary text.",
+            "role_alignment": [
+                {"capability_key": "cap_analytical",
+                 "capability_label": "Analytical thinking and problem solving",
+                 "importance": "critical", "alignment": "results_partly_align",
+                 "alignment_label": "Results partly align", "confidence": "moderate",
+                 "evidence": "Mid-scale reasoning results."},
+            ],
+            "strengths": ["Clear reasoning."],
+            "areas_to_explore": ["May prefer clear guidance when priorities shift."],
+            "interview_focus_areas": ["Handling shifting priorities"],
+            "verify_separately": ["SQL proficiency"],
+            "competency_breakdown": [
+                {"category": "Cognitive", "assessment_name": "CogniCheck", "score": 81.3,
+                 "display_score": "81.3", "band": "High", "performance_summary": "Strong."},
+            ],
+            "custom_questions": [],
+        }
+    )
+    order = [
+        "Results align with the analytical priority.",
+        "Takeaway two.",
+        "Executive summary",
+        "Role alignment",
+        "mq-align-results_partly_align",
+        "They are not scores, and they are not a pass or fail.",
+        "Results by assessment",
+        "Areas to explore",
+        "Interview focus areas",
+        "Verify separately",
+        "Responsible use",
+    ]
+    body = html[html.index("<body>"):]
+    positions = [body.index(marker) for marker in order]
+    assert positions == sorted(positions)
+    # Bars show band text, never the percentage.
+    assert ">81.3%<" not in html and "81.3% ·" not in html and ">High<" in html
+    # Footer is a running element declared before the body content; no pass/fail colours.
+    assert html.index('class="mq-footer"') < html.index('class="mindq-report"')
+    for colour in ("#86efac", "#f0fdf4", "#fdba74", "#92400e"):
+        assert colour not in html
+    assert "#5B33C9" in html and "#FFF1F3" in html
+    assert not re.search(r"\bAI\b", html)

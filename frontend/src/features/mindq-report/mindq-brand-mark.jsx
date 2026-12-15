@@ -4,6 +4,7 @@ import React from 'react';
 // would render blank there, while a data URL survives like the inlined
 // client logo in render-report-pdf.js.
 import logoLightInline from '../../assets/branding/logo-light.png?inline';
+import markLightInline from '../../assets/branding/mark-light.png?inline';
 
 /**
  * MindQ brand wordmark using the latest brand asset in
@@ -19,6 +20,20 @@ export default function MindQBrandMark({ size = 22 }) {
         alt="MindQ"
         style={{ height: size, width: 'auto', display: 'block' }}
       />
+    </span>
+  );
+}
+
+/**
+ * The Q icon on its own, used in the report footer (design guide: full
+ * wordmark top left, Q icon alone in the footer).
+ *
+ * @param {{ size?: number }} props Height in px.
+ */
+export function MindQIconMark({ size = 20 }) {
+  return (
+    <span className="mq-brand mq-brand-icon" aria-label="MindQ">
+      <img src={markLightInline} alt="" style={{ height: size, width: 'auto', display: 'block' }} />
     </span>
   );
 }

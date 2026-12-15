@@ -62,8 +62,9 @@ def test_build_report_view_groups_and_bars():
     assert view["groups"][0]["summary"] == "Strong pillar."
     cognitive_row = view["groups"][0]["rows"][0]
     assert cognitive_row["bar_width"] == 80.0
-    assert cognitive_row["value_label"] == "80%"
-    assert cognitive_row["subscales"][0]["value_label"] == "82% · High"
+    assert cognitive_row["value_label"] == ""  # no band → nothing beside the bar
+    # Band text only beside facet bars; never a percentage.
+    assert cognitive_row["subscales"][0]["value_label"] == "High"
     # Prose summary is suppressed when facet bars are present.
     assert cognitive_row["summary"] == ""
     assert view["groups"][1]["rows"][0]["summary"] == "Steady."
@@ -101,7 +102,7 @@ def test_build_report_view_maps_likert_mean_to_subscale_bars():
     )
     facets = view["groups"][0]["rows"][0]["subscales"]
     assert facets[0]["bar_width"] == 50.0
-    assert facets[0]["value_label"] == "50% · Average"
+    assert facets[0]["value_label"] == "Average"
     assert facets[1]["bar_width"] == 100.0
     assert view["groups"][0]["rows"][0]["summary"] == ""
 
@@ -253,3 +254,60 @@ def test_build_report_view_complete_candidate_has_no_ratio():
     )
     assert view["total_completed"] == 2
     assert view["show_completion_ratio"] is False and view["scores_withheld"] is False
+
+
+def test_row_value_is_band_text_never_a_percentage():
+    view = build_report_view(
+        {
+            "competency_breakdown": [
+                {"category": "Personality", "assessment_name": "HEXACO", "score": 72.5,
+                 "display_score": "72.5", "band": "High"},
+                {"category": "Behavioral", "assessment_name": "CRT", "score": 66.7,
+                 "display_score": "2 of 3", "band": "Mostly reflective"},
+                {"category": "Behavioral", "assessment_name": "SJT", "score": 75,
+                 "display_score": "18 / 24", "band": "Generally sound"},
+            ],
+        }
+    )
+    labels = {r["assessment_name"]: r["value_label"] for g in view["groups"] for r in g["rows"]}
+    assert labels == {
+        "HEXACO": "High",
+        "CRT": "2 of 3 · Mostly reflective",
+        "SJT": "18 / 24 · Generally sound",
+    }
+    assert all("%" not in label for label in labels.values())
+
+
+def test_build_report_view_exposes_design_guide_narrative_sections():
+    view = build_report_view(
+        {
+            "headline": "  Results align with the analytical priority.  ",
+            "key_takeaways": ["One.", "Two.", "Three.", "Four (dropped)."],
+            "interview_focus_areas": ["Prioritising under pressure", ""],
+            "verify_separately": ["SQL proficiency"],
+            "role_alignment": [
+                {"capability_key": "cap_initiative", "capability_label": "Initiative and ownership",
+                 "importance": "helpful", "alignment": "not_assessed", "confidence": "low",
+                 "evidence": "Not measured."},
+                {"capability_key": "cap_analytical",
+                 "capability_label": "Analytical thinking and problem solving",
+                 "importance": "critical", "alignment": "results_strongly_align",
+                 "confidence": "high", "evidence": "CogniCheck suggests confident reasoning."},
+                {"capability_label": "Broken", "alignment": "pass", "importance": "critical"},
+                "not-a-dict",
+            ],
+        }
+    )
+    assert view["headline"] == "Results align with the analytical priority."
+    assert view["takeaways"] == ["One.", "Two.", "Three."]
+    assert view["interview_focus"] == ["Prioritising under pressure"]
+    assert view["verify_separately"] == ["SQL proficiency"]
+    assert [r["label"] for r in view["role_alignment"]] == [
+        "Analytical thinking and problem solving",
+        "Initiative and ownership",
+    ]
+    first = view["role_alignment"][0]
+    assert first["alignment"] == "results_strongly_align"
+    assert first["alignment_label"] == "Results strongly align"
+    assert first["importance_label"] == "Critical"
+    assert first["confidence_label"] == "High confidence"

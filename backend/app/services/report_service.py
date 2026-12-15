@@ -23,12 +23,14 @@ _env = Environment(
 
 # Absolute file:// URIs so WeasyPrint never resolves fonts against a broken
 # Windows ``file://D:\...`` base_url (which the SSRF allowlist correctly blocks).
+# Static Bricolage Grotesque instances cut from the supplied variable font
+# (SIL OFL, see fonts/OFL-BricolageGrotesque.txt); the browser report bundles
+# the same instances as WOFF2.
 _FONT_FILES: dict[str, str] = {
-    "300": "Poppins-Light.ttf",
-    "400": "Poppins-Regular.ttf",
-    "500": "Poppins-Medium.ttf",
-    "600": "Poppins-SemiBold.ttf",
-    "700": "Poppins-Bold.ttf",
+    "400": "BricolageGrotesque-Regular.ttf",
+    "500": "BricolageGrotesque-Medium.ttf",
+    "600": "BricolageGrotesque-SemiBold.ttf",
+    "700": "BricolageGrotesque-Bold.ttf",
 }
 
 
@@ -43,7 +45,7 @@ def _template_base_url() -> str:
 
 
 def _font_face_urls() -> dict[str, str]:
-    """Map Poppins weights to absolute ``file://`` URIs under ``templates/fonts``.
+    """Map Bricolage Grotesque weights to absolute ``file://`` URIs under ``templates/fonts``.
 
     Returns:
         Weight string → ``Path.as_uri()`` for each bundled TTF.
@@ -55,12 +57,21 @@ def _font_face_urls() -> dict[str, str]:
 
 
 def _mindq_logo_uri() -> str:
-    """Absolute ``file://`` URI for the MindQ wordmark used in the PDF header/footer.
+    """Absolute ``file://`` URI for the MindQ wordmark used in the PDF header.
 
     Returns:
         URI of ``templates/fonts/mindq-logo-light.png``.
     """
     return (FONTS_DIR / "mindq-logo-light.png").resolve().as_uri()
+
+
+def _mindq_icon_uri() -> str:
+    """Absolute ``file://`` URI for the MindQ Q icon used in the PDF footer.
+
+    Returns:
+        URI of ``templates/fonts/mindq-mark-light.png``.
+    """
+    return (FONTS_DIR / "mindq-mark-light.png").resolve().as_uri()
 
 
 class ReportResourceBlocked(ValueError):
@@ -183,6 +194,7 @@ class ReportService:
             font_urls=_font_face_urls(),
             fonts_dir=FONTS_DIR.resolve().as_uri(),
             mindq_logo_url=_mindq_logo_uri(),
+            mindq_icon_url=_mindq_icon_uri(),
             generated_at=now.strftime("%B %d, %Y at %H:%M UTC"),
             current_year=now.year,
         )

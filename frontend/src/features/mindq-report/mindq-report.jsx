@@ -1,13 +1,20 @@
 import React from 'react';
-import MindQBrandMark from './mindq-brand-mark';
+import MindQBrandMark, { MindQIconMark } from './mindq-brand-mark';
 import {
+  ALIGNMENT_DISPLAY,
+  ALIGNMENT_LABEL_NOTE,
   CATEGORY_ORDER,
+  CONFIDENCE_DISPLAY,
   FIT_DISCLAIMER,
   FOOTER_ENTITY,
   FOOTER_NOTICE_PREFIX,
   FOOTER_NOTICE_SUFFIX,
+  IMPORTANCE_DISPLAY,
+  INTERVIEW_FOCUS_EMPTY,
   REPORT_TITLE,
   RESPONSIBLE_USE_STATEMENT,
+  ROLE_ALIGNMENT_EMPTY,
+  SECTION_TITLES,
 } from './report-copy';
 import { REPORT_FONT_FACE_CSS } from './report-fonts';
 import { PREPARING_INSIGHTS_COPY } from './report-readiness';
@@ -52,21 +59,25 @@ function formatScore(score) {
   return `${Math.round(score * 10) / 10}%`;
 }
 
+/** A bare number (or percentage) is never printed next to a bar. */
+const NUMERIC_ONLY = /^-?\d+(?:\.\d+)?\s*%?$/;
+
 /**
+ * Text on the right of a result bar: the band, preceded by a descriptive
+ * display value (a count such as "2 of 3" or an interpersonal style name).
+ * Never a percentage or an average (design guide: "band text on the right").
+ *
  * @param {BreakdownRow} row
  * @returns {string}
  */
 function formatRowValue(row) {
-  if (row.displayScore) {
-    return row.band ? `${row.displayScore} · ${row.band}` : row.displayScore;
-  }
-  if (row.score != null) {
-    const pct = formatScore(row.score);
-    return row.band ? `${pct} · ${row.band}` : pct;
-  }
-  return row.band || '';
+  const parts = [];
+  if (row.displayScore && !NUMERIC_ONLY.test(row.displayScore)) parts.push(row.displayScore);
+  if (row.band) parts.push(row.band);
+  return parts.join(' · ');
 }
 
+/** Gradient bar; its length is the only visual cue for the score. */
 /** @param {{ score: number | null }} props */
 function ScoreBar({ score }) {
   const width = score == null ? 0 : Math.max(0, Math.min(100, score));
@@ -307,6 +318,50 @@ function groupByCategory(rows, averages, summaries) {
     }));
 }
 
+const IMPORTANCE_RANK = { critical: 0, important: 1, helpful: 2 };
+
+/**
+ * @typedef {{ key: string, label: string, importance: string, importanceLabel: string, alignment: string, alignmentLabel: string, confidenceLabel: string, evidence: string }} RoleAlignmentRow
+ */
+
+/**
+ * Role-alignment rows, Critical first. Display labels are printed by code,
+ * never taken from narrative prose.
+ *
+ * @param {unknown} raw
+ * @returns {RoleAlignmentRow[]}
+ */
+function toRoleAlignment(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null;
+      const label = String(item.capability_label || '').trim();
+      const alignment = String(item.alignment || '').trim();
+      if (!label || !(alignment in ALIGNMENT_DISPLAY)) return null;
+      const importance = String(item.importance || '').trim().toLowerCase();
+      const confidence = String(item.confidence || '').trim().toLowerCase();
+      return {
+        key: String(item.capability_key || label),
+        label,
+        importance,
+        importanceLabel: IMPORTANCE_DISPLAY[importance] ?? '',
+        alignment,
+        alignmentLabel: ALIGNMENT_DISPLAY[alignment],
+        confidenceLabel: CONFIDENCE_DISPLAY[confidence] ?? '',
+        evidence: String(item.evidence || '').trim(),
+      };
+    })
+    .filter(Boolean)
+    .map((row, index) => ({ row, index }))
+    .sort(
+      (a, b) =>
+        (IMPORTANCE_RANK[a.row.importance] ?? 3) - (IMPORTANCE_RANK[b.row.importance] ?? 3) ||
+        a.index - b.index,
+    )
+    .map(({ row }) => row);
+}
+
 /**
  * Normalize the API payload into render-ready view data.
  *
@@ -317,10 +372,7 @@ function toViewModel(data) {
   /** @type {Record<string, number>} */
   const averages = {};
   const breakdown = toBreakdownRows(data.competency_breakdown);
-  const summary =
-    typeof data.executive_summary === 'string' && data.executive_summary.trim()
-      ? data.executive_summary.trim()
-      : null;
+  const text = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
   // Prefer the rendered module count so the header never disagrees with the cards.
   const reportedCompleted = asNumber(data.total_assessments_completed);
   const finishedRows = breakdown.filter((row) => !row.notStarted && !row.withheld);
@@ -348,13 +400,41 @@ function toViewModel(data) {
     showCompletionRatio: partial && totalAssessments > 0,
     scoresWithheld,
     scoreCards: [],
-    summary,
+    headline: text(data.headline),
+    takeaways: asList(data.key_takeaways).slice(0, 3),
+    summary: text(data.executive_summary),
+    roleAlignment: toRoleAlignment(data.role_alignment),
     synthesisStatus: typeof data.synthesis_status === 'string' ? data.synthesis_status : 'pending',
     strengths: asList(data.strengths),
     risks: asList(data.areas_to_explore ?? data.risks_and_antipatterns),
+    interviewFocus: asList(data.interview_focus_areas),
+    verifySeparately: asList(data.verify_separately),
     groups: groupByCategory(breakdown, averages, toCategorySummaries(data.category_summaries)),
     customs: Array.isArray(data.custom_questions) ? data.custom_questions : [],
   };
+}
+
+/** Section heading with the small gradient marker. */
+/** @param {{ children: React.ReactNode, className?: string }} props */
+function SectionTitle({ children, className = '' }) {
+  return <h2 className={`mq-section-title ${className}`.trim()}>{children}</h2>;
+}
+
+/**
+ * @param {{ items: string[], loading: boolean, label: string, empty?: string | null, lines?: number }} props
+ */
+function NarrativeList({ items, loading, label, empty = null, lines = 3 }) {
+  if (items.length > 0) {
+    return (
+      <ul className="mq-list">
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    );
+  }
+  if (loading) return <NarrativeSkeleton lines={lines} label={label} />;
+  return empty ? <p className="mq-fallback">{empty}</p> : null;
 }
 
 /** @param {{ group: CategoryGroup, narrativeLoading?: boolean }} props */
@@ -366,70 +446,100 @@ function CategoryBreakdown({ group, narrativeLoading = false }) {
       </div>
       {group.summary && <p className="mq-group-summary">{group.summary}</p>}
       <ul className="mq-score-list">
-        {group.rows.map((row, index) => (
-          <li
-            key={`${row.assessmentName}-${index}`}
-            className={`mq-score-item competency-card module-card assessment-card ${KEEP_TOGETHER}`}
-            data-pdf-row
-          >
-            <div className="mq-score-row">
-              <span className="mq-score-name">
-                {row.assessmentName}
-                {row.timedOut && (
-                  <span className="mq-timed-out-badge">Timed Out / Incomplete</span>
-                )}
-                {row.notStarted && <span className="mq-not-started-badge">Not started</span>}
-                {row.withheld && (
-                  <span className="mq-not-started-badge mq-withheld-badge">{row.statusLabel}</span>
-                )}
-              </span>
-              {row.score != null ? <ScoreBar score={row.score} /> : <span />}
-              <span className="mq-score-value">{formatRowValue(row)}</span>
-            </div>
-            {row.subscales.length > 0 && (
-              <ul className="mq-subscales subscale-group">
-                {row.subscales.map((facet) => {
-                  const facetValue =
-                    facet.positionPct != null
-                      ? `${formatScore(facet.positionPct)}${facet.band ? ` · ${facet.band}` : ''}`
-                      : facet.band || '';
-                  return (
+        {group.rows.map((row, index) => {
+          const value = formatRowValue(row);
+          return (
+            <li
+              key={`${row.assessmentName}-${index}`}
+              className={`mq-score-item competency-card module-card assessment-card ${KEEP_TOGETHER}`}
+              data-pdf-row
+            >
+              <div className="mq-score-row">
+                <span className="mq-score-name">
+                  {row.assessmentName}
+                  {row.timedOut && (
+                    <span className="mq-timed-out-badge">Timed Out / Incomplete</span>
+                  )}
+                  {row.notStarted && <span className="mq-not-started-badge">Not started</span>}
+                  {row.withheld && (
+                    <span className="mq-not-started-badge mq-withheld-badge">{row.statusLabel}</span>
+                  )}
+                </span>
+                {row.score != null ? <ScoreBar score={row.score} /> : <span />}
+                {value ? <span className="mq-score-value">{value}</span> : <span />}
+              </div>
+              {row.subscales.length > 0 && (
+                <ul className="mq-subscales subscale-group">
+                  {row.subscales.map((facet) => (
                     <li key={facet.name} className="mq-subscale-row">
                       <span>{facet.name}</span>
                       {facet.positionPct != null ? <ScoreBar score={facet.positionPct} /> : <span />}
-                      {facetValue ? <span className="mq-subscale-value">{facetValue}</span> : <span />}
+                      {facet.band ? <span className="mq-subscale-value">{facet.band}</span> : <span />}
                     </li>
-                  );
-                })}
-              </ul>
-            )}
-            {row.summary ? (
-              <p className="mq-score-summary">{row.summary}</p>
-            ) : (
-              narrativeLoading &&
-              !row.withheld &&
-              !row.notStarted && (
-                <NarrativeSkeleton lines={2} label={`Preparing insight for ${row.assessmentName}`} />
-              )
-            )}
-            {row.statusNote && <p className="mq-status-note">{row.statusNote}</p>}
-          </li>
-        ))}
+                  ))}
+                </ul>
+              )}
+              {row.summary ? (
+                <p className="mq-score-summary">{row.summary}</p>
+              ) : (
+                narrativeLoading &&
+                !row.withheld &&
+                !row.notStarted && (
+                  <NarrativeSkeleton lines={2} label={`Preparing insight for ${row.assessmentName}`} />
+                )
+              )}
+              {row.statusNote && <p className="mq-status-note">{row.statusNote}</p>}
+            </li>
+          );
+        })}
       </ul>
     </article>
   );
 }
 
+/** @param {{ rows: RoleAlignmentRow[] }} props */
+function RoleAlignmentTable({ rows }) {
+  return (
+    <table className="mq-align-table">
+      <thead>
+        <tr>
+          <th scope="col">Capability</th>
+          <th scope="col">Importance</th>
+          <th scope="col">What the results show</th>
+          <th scope="col">Evidence</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.key} className="mq-align-row">
+            <th scope="row" className="mq-align-capability">
+              {row.label}
+            </th>
+            <td className="mq-align-importance">{row.importanceLabel}</td>
+            <td>
+              <span className={`mq-align-label mq-align-${row.alignment}`}>{row.alignmentLabel}</span>
+              {row.confidenceLabel && <span className="mq-align-confidence">{row.confidenceLabel}</span>}
+            </td>
+            <td className="mq-align-evidence">{row.evidence}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /**
  * Candidate Assessment Report: the single layout used for the on-screen
- * preview, browser print, and the exported PDF, so they can never drift.
- * Styles are embedded so SVG capture does not depend on Tailwind (oklch
- * colors break rasterization).
+ * preview and browser print. `backend/app/templates/report.html` mirrors it
+ * section for section for the downloaded PDF.
  *
- * Pagination contract (shared by print CSS and the PDF paginator):
- * - `data-pdf-block` elements are kept whole when they fit on one page.
- * - `data-pdf-row` elements are safe cut points inside oversized blocks.
- * - `data-pdf-footer` is repeated at the bottom of every page.
+ * Order (MindQ report design guide):
+ * - Page 1: name, headline callout, three takeaway cards, executive summary,
+ *   role alignment table with the label note beneath.
+ * - Page 2 onward: results by assessment (gradient bars, band text, never a
+ *   percentage), technical detail, strengths and areas to explore side by
+ *   side, interview focus areas, verify separately, responsible use.
+ * - Footer on every printed page: Q icon and the two fixed notices.
  *
  * @param {{
  *   data: Record<string, any> | null | undefined,
@@ -438,27 +548,37 @@ function CategoryBreakdown({ group, narrativeLoading = false }) {
  * }} props
  *   `logoSrc` overrides the client logo URL (PDF export passes an inlined data URL).
  *   `narrativeLoading` shows calm shimmer placeholders for insights still being
- *   prepared (on-screen only; print and PDF hide the caption).
+ *   prepared (on-screen only; print hides the caption).
  */
 export default function MindQReport({ data, logoSrc, narrativeLoading = false }) {
   if (!data) return null;
   const vm = toViewModel(data);
   const logo = safeLogoUrl(logoSrc ?? data.company_logo_url);
   const [firstGroup, ...restGroups] = vm.groups;
+  const showRoleAlignment = !vm.scoresWithheld;
+  const showInterviewFocus = !vm.scoresWithheld;
+  const showVerify = vm.verifySeparately.length > 0;
 
   return (
-    <div className="mindq-report font-['Poppins']">
+    <div className="mindq-report">
       <style data-report-fonts>{REPORT_FONT_FACE_CSS}</style>
       <style>{REPORT_CSS}</style>
 
+      <div className="mq-topbar" aria-hidden="true" />
+
       <div className="mq-print-frame">
+        {/* Print-only spacers: a CSS table header / footer repeats on every printed page. */}
+        <div className="mq-print-header-space" data-pdf-print-only aria-hidden="true">
+          <div className="mq-print-header-spacer" data-pdf-print-only />
+        </div>
         <div className="mq-print-body">
-          {/* Page 1 is kept as one unit so the overview never splits. */}
+          {/* ───────────── Page 1 ───────────── */}
           <div className={`mq-first-page ${KEEP_TOGETHER}`} data-pdf-block>
             <header className="mq-header">
               <div className="mq-header-top">
-                <MindQBrandMark size={32} />
+                <MindQBrandMark size={34} />
                 <div className="mq-client">
+                  {vm.companyName && <p className="mq-client-name">{vm.companyName}</p>}
                   {logo ? (
                     <img
                       className="mq-logo"
@@ -470,7 +590,6 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
                       {(vm.companyName || 'C').charAt(0).toUpperCase()}
                     </div>
                   )}
-                  {vm.companyName && <p className="mq-client-name">{vm.companyName}</p>}
                 </div>
               </div>
               <p className="mq-eyebrow">{REPORT_TITLE}</p>
@@ -497,23 +616,39 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
               </dl>
             </header>
 
-            {vm.scoreCards.length > 0 && (
-              <section
-                className="mq-dashboard"
-                aria-label="Category scores"
-                style={{ '--mq-dash-cols': String(vm.scoreCards.length) }}
-              >
-                {vm.scoreCards.map(({ category, average }) => (
-                  <div key={category} className="mq-dash-card">
-                    <p className="mq-dash-label">{category}</p>
-                    <p className="mq-dash-value">{formatScore(average)}</p>
+            {vm.headline ? (
+              <p className="mq-headline">{vm.headline}</p>
+            ) : (
+              narrativeLoading && (
+                <div className="mq-headline mq-headline-loading">
+                  <NarrativeSkeleton lines={2} label="Preparing headline" />
+                </div>
+              )
+            )}
+
+            {vm.takeaways.length > 0 ? (
+              <section className="mq-takeaways" aria-label={SECTION_TITLES.takeaways}>
+                {vm.takeaways.map((item, index) => (
+                  <div key={item} className="mq-takeaway-card">
+                    <span className="mq-takeaway-index">{String(index + 1).padStart(2, '0')}</span>
+                    <p>{item}</p>
                   </div>
                 ))}
               </section>
+            ) : (
+              narrativeLoading && (
+                <section className="mq-takeaways" aria-label={SECTION_TITLES.takeaways}>
+                  {[1, 2, 3].map((n) => (
+                    <div key={n} className="mq-takeaway-card">
+                      <NarrativeSkeleton lines={3} label={`Preparing key takeaway ${n}`} />
+                    </div>
+                  ))}
+                </section>
+              )
             )}
 
-            <section className="mq-card summary-box">
-              <h2>Executive Summary</h2>
+            <section className="mq-block summary-box" aria-label={SECTION_TITLES.summary}>
+              <SectionTitle>{SECTION_TITLES.summary}</SectionTitle>
               {vm.summary ? (
                 <p className="mq-summary">{vm.summary}</p>
               ) : narrativeLoading ? (
@@ -522,18 +657,37 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
                 <SynthesisFallback status={vm.synthesisStatus} withheld={vm.scoresWithheld} />
               )}
             </section>
-
-            <section className="mq-card mq-responsible-use" aria-label="Responsible use">
-              <p className="mq-responsible-use-text">{RESPONSIBLE_USE_STATEMENT}</p>
-            </section>
           </div>
 
-          <section className="mq-section competency-section" aria-label="Competency Breakdown">
+          {showRoleAlignment && (
+            <section
+              className="mq-block mq-role-alignment"
+              aria-label={SECTION_TITLES.roleAlignment}
+            >
+              <div className={KEEP_TOGETHER} data-pdf-block>
+                <SectionTitle>{SECTION_TITLES.roleAlignment}</SectionTitle>
+                {vm.roleAlignment.length === 0 &&
+                  (narrativeLoading ? (
+                    <NarrativeSkeleton lines={4} label="Preparing role alignment" />
+                  ) : (
+                    <p className="mq-fallback">{ROLE_ALIGNMENT_EMPTY}</p>
+                  ))}
+              </div>
+              {vm.roleAlignment.length > 0 && <RoleAlignmentTable rows={vm.roleAlignment} />}
+              <p className="mq-label-note">{ALIGNMENT_LABEL_NOTE}</p>
+            </section>
+          )}
+
+          {/* ───────────── Page 2 onward ───────────── */}
+          <section
+            className="mq-section mq-results competency-section"
+            aria-label={SECTION_TITLES.results}
+          >
             {firstGroup ? (
               <>
                 {/* Title travels with the first group so it is never orphaned at a page end. */}
                 <div className={KEEP_TOGETHER} data-pdf-block>
-                  <h2 className="mq-section-title">Competency Breakdown</h2>
+                  <SectionTitle>{SECTION_TITLES.results}</SectionTitle>
                   {narrativeLoading && <PreparingCaption />}
                   <CategoryBreakdown group={firstGroup} narrativeLoading={narrativeLoading} />
                 </div>
@@ -547,7 +701,7 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
               </>
             ) : (
               <div className={KEEP_TOGETHER} data-pdf-block>
-                <h2 className="mq-section-title">Competency Breakdown</h2>
+                <SectionTitle>{SECTION_TITLES.results}</SectionTitle>
                 {narrativeLoading ? (
                   <>
                     <PreparingCaption />
@@ -560,45 +714,9 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
             )}
           </section>
 
-          <section className={`mq-strengths-risks list-section ${KEEP_TOGETHER}`} data-pdf-block>
-            {narrativeLoading && (vm.strengths.length === 0 || vm.risks.length === 0) && (
-              <PreparingCaption />
-            )}
-            <div className="mq-sr-col mq-sr-strengths strengths-block">
-              <h2>Strengths</h2>
-              {vm.strengths.length === 0 && narrativeLoading ? (
-                <NarrativeSkeleton lines={3} label="Preparing strengths" />
-              ) : vm.strengths.length === 0 ? (
-                <p className="mq-fallback">No strengths recorded yet.</p>
-              ) : (
-                <ul>
-                  {vm.strengths.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            <div className="mq-sr-col mq-sr-risks areas-block">
-              <h2>Areas to explore</h2>
-              {vm.risks.length === 0 && narrativeLoading ? (
-                <NarrativeSkeleton lines={3} label="Preparing areas to explore" />
-              ) : vm.risks.length === 0 ? (
-                <p className="mq-fallback">No areas to explore recorded yet.</p>
-              ) : (
-                <ul>
-                  {vm.risks.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </section>
-
           {vm.customs.length > 0 && (
-            <section className="mq-section">
-              <h2 className={`mq-section-title ${KEEP_TOGETHER}`} data-pdf-block>
-                Granular Technical Assessment
-              </h2>
+            <section className="mq-section" aria-label={SECTION_TITLES.technical}>
+              <SectionTitle className={KEEP_TOGETHER}>{SECTION_TITLES.technical}</SectionTitle>
               <div className="mq-q-stack">
                 {vm.customs.map((q, index) => {
                   const score = asNumber(q.score);
@@ -659,15 +777,74 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
               </div>
             </section>
           )}
+
+          <section className={`mq-strengths-risks list-section ${KEEP_TOGETHER}`} data-pdf-block>
+            {narrativeLoading && (vm.strengths.length === 0 || vm.risks.length === 0) && (
+              <PreparingCaption />
+            )}
+            <div className="mq-sr-col mq-sr-strengths strengths-block">
+              <SectionTitle>{SECTION_TITLES.strengths}</SectionTitle>
+              <NarrativeList
+                items={vm.strengths}
+                loading={narrativeLoading}
+                label="Preparing strengths"
+                empty="No strengths recorded yet."
+              />
+            </div>
+            <div className="mq-sr-col mq-sr-risks areas-block">
+              <SectionTitle>{SECTION_TITLES.areas}</SectionTitle>
+              <NarrativeList
+                items={vm.risks}
+                loading={narrativeLoading}
+                label="Preparing areas to explore"
+                empty="No areas to explore recorded yet."
+              />
+            </div>
+          </section>
+
+          {showInterviewFocus && (
+            <section
+              className={`mq-block mq-interview-focus ${KEEP_TOGETHER}`}
+              aria-label={SECTION_TITLES.interviewFocus}
+              data-pdf-block
+            >
+              <SectionTitle>{SECTION_TITLES.interviewFocus}</SectionTitle>
+              <NarrativeList
+                items={vm.interviewFocus}
+                loading={narrativeLoading}
+                label="Preparing interview focus areas"
+                empty={INTERVIEW_FOCUS_EMPTY}
+              />
+            </section>
+          )}
+
+          {showVerify && (
+            <section
+              className={`mq-block mq-verify ${KEEP_TOGETHER}`}
+              aria-label={SECTION_TITLES.verifySeparately}
+              data-pdf-block
+            >
+              <SectionTitle>{SECTION_TITLES.verifySeparately}</SectionTitle>
+              <NarrativeList items={vm.verifySeparately} loading={false} label="" />
+            </section>
+          )}
+
+          <section
+            className={`mq-responsible-use ${KEEP_TOGETHER}`}
+            aria-label={SECTION_TITLES.responsibleUse}
+            data-pdf-block
+          >
+            <SectionTitle>{SECTION_TITLES.responsibleUse}</SectionTitle>
+            <p className="mq-responsible-use-text">{RESPONSIBLE_USE_STATEMENT}</p>
+          </section>
         </div>
-        {/* Print-only spacer — stripped from PDF rasterization; empty so print engines emit no glyphs. */}
         <div className="mq-print-footer-space" data-pdf-print-only aria-hidden="true">
           <div className="mq-print-footer-spacer" data-pdf-print-only />
         </div>
       </div>
 
       <footer className="mq-footer" data-pdf-footer>
-        <MindQBrandMark />
+        <MindQIconMark />
         <div className="mq-footer-notes">
           <p className="mq-footer-text">
             {FOOTER_NOTICE_PREFIX}

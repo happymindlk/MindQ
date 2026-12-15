@@ -23,3 +23,43 @@ export const RESPONSIBLE_USE_STATEMENT =
 
 export const ALIGNMENT_LABEL_NOTE =
   'The labels in this section describe how the assessment results align with what the job asks. They are not scores, and they are not a pass or fail.';
+
+// Section titles, in report order (design guide: page 1, then page 2 onward).
+export const SECTION_TITLES = Object.freeze({
+  takeaways: 'Key takeaways',
+  summary: 'Executive summary',
+  roleAlignment: 'Role alignment',
+  results: 'Results by assessment',
+  technical: 'Technical assessment detail',
+  strengths: 'Strengths',
+  areas: 'Areas to explore',
+  interviewFocus: 'Interview focus areas',
+  verifySeparately: 'Verify separately',
+  responsibleUse: 'Responsible use',
+});
+
+/**
+ * Display text for the four alignment values. One violet family, darkest to
+ * lightest, never red / amber / green (see report-styles `.mq-align-*`).
+ */
+export const ALIGNMENT_DISPLAY = Object.freeze({
+  results_strongly_align: 'Results strongly align',
+  results_partly_align: 'Results partly align',
+  results_show_less_alignment: 'Results show less alignment',
+  not_assessed: 'Not assessed',
+});
+
+export const IMPORTANCE_DISPLAY = Object.freeze({
+  critical: 'Critical',
+  important: 'Important',
+  helpful: 'Helpful',
+});
+
+export const CONFIDENCE_DISPLAY = Object.freeze({
+  high: 'High confidence',
+  moderate: 'Moderate confidence',
+  low: 'Low confidence',
+});
+
+export const ROLE_ALIGNMENT_EMPTY = 'Role alignment is not available for this report.';
+export const INTERVIEW_FOCUS_EMPTY = 'No interview focus areas recorded yet.';

@@ -305,8 +305,8 @@ def test_incomplete_report_html_shows_counts_not_started_and_keeps_bar_colour():
     assert "Incomplete - 5 / 7" not in html
     assert "mq-incomplete-label" not in html
     assert "mq-not-started-badge" in html and ">Not started<" in html
-    # HR score bar colours are unchanged.
-    assert "#7048E2" in html and "#e5e7eb" in html
+    # Brand gradient bars on the lines-and-borders track (design guide).
+    assert "linear-gradient(90deg, #7449E0 0%, #FB7D8B 100%)" in html and "#E7E3F3" in html
 
 
 def test_withheld_report_html_shows_ratio_and_status_only_rows():
