@@ -6,10 +6,11 @@
 
 /** Side margin of the A4 page (design guide: 16 mm). */
 export const REPORT_MARGIN_MM = 16;
+/** A4 sheet, portrait (ISO 216). */
+export const A4_WIDTH_MM = 210;
+export const A4_HEIGHT_MM = 297;
 /** Printable content width (A4 210mm minus the two side margins). */
-export const REPORT_WIDTH_MM = 210 - REPORT_MARGIN_MM * 2;
-/** ~96dpi px equivalent of the content width — kept for raster PDF measurement. */
-export const REPORT_WIDTH_PX = Math.round((REPORT_WIDTH_MM / 25.4) * 96);
+export const REPORT_WIDTH_MM = A4_WIDTH_MM - REPORT_MARGIN_MM * 2;
 
 const TOP_BAR_MM = 4;
 const PRINT_HEADER_HEIGHT_MM = 14;
@@ -52,7 +53,9 @@ export const REPORT_CSS = `
   font-size: 10.5pt;
   line-height: 1.5;
   text-align: left;
+  overflow-wrap: break-word;
 }
+.mindq-report img { max-width: 100%; }
 .mindq-report *, .mindq-report *::before, .mindq-report *::after { box-sizing: border-box; }
 .mindq-report h1, .mindq-report h2, .mindq-report h3, .mindq-report p { margin: 0; }
 
@@ -306,12 +309,23 @@ export const REPORT_CSS = `
 .mindq-report .mq-subscale-row,
 .mindq-report .mq-score-summary,
 .mindq-report .mq-status-note,
-.mindq-report .mq-takeaway-card {
+.mindq-report .mq-takeaway-card,
+.mindq-report .mq-headline,
+.mindq-report .mq-align-row,
+.mindq-report .mq-q-card,
+.mindq-report .mq-sr-col,
+.mindq-report .mq-responsible-use,
+.mindq-report .mq-footer {
   break-inside: avoid !important;
   page-break-inside: avoid !important;
 }
 .mindq-report p, .mindq-report li { orphans: 3; widows: 3; }
-.mindq-report h2, .mindq-report h3 { break-after: avoid; page-break-after: avoid; }
+/* A heading never ends a page: it moves with the first block it introduces. */
+.mindq-report h2, .mindq-report h3,
+.mindq-report .mq-section-title, .mindq-report .mq-group-head, .mindq-report .mq-q-top,
+.mindq-report .mq-align-table thead {
+  break-after: avoid; page-break-after: avoid;
+}
 .mq-print-header-space, .mq-print-header-spacer,
 .mq-print-footer-space, .mq-print-footer-spacer {
   display: none !important;
@@ -326,11 +340,16 @@ export const REPORT_CSS = `
 }
 
 @media print {
+  /* A4 portrait (210 x 297 mm). Top and bottom room comes from the repeated
+     header / footer spacers below, so the sheet margin is the 16 mm sides only. */
   @page {
-    size: A4;
+    size: A4 portrait;
     margin: 0 ${REPORT_MARGIN_MM}mm;
   }
-  .mindq-report { width: 100%; max-width: none; padding: 0; }
+  html, body { background: #ffffff !important; }
+  /* Fill the printable width exactly: never wider than 178 mm, so nothing clips. */
+  .mindq-report { width: 100%; max-width: ${REPORT_WIDTH_MM}mm; padding: 0; overflow: visible; }
+  .mq-skeleton-line { background: ${C.line}; }
   /* Fixed elements repeat on every printed page; table header / footer groups reserve their room. */
   .mq-topbar {
     position: fixed; top: 0; left: -${REPORT_MARGIN_MM}mm; right: -${REPORT_MARGIN_MM}mm; margin: 0;
@@ -355,9 +374,8 @@ export const REPORT_CSS = `
   }
   /* Page 2 onward starts with the results by assessment. */
   .mq-results { break-before: page; page-break-before: always; }
-  .mq-topbar, .mq-bar-fill, .mq-section-title::before, .mq-headline, .mq-takeaway-card,
-  .mq-sr-strengths, .mq-sr-risks, .mq-align-label, .mq-score-badge, .mq-logo-fallback,
-  .mq-timed-out-badge, .mq-brand img, .mq-eval-box {
+  /* Keep the brand colours: gradient bars, tinted cards and alignment labels. */
+  .mindq-report, .mindq-report *, .mindq-report *::before, .mq-topbar {
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
 }

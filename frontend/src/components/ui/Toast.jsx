@@ -75,7 +75,7 @@ export default function ToastProvider({ children }) {
             </ToastPrimitive.Close>
           </ToastPrimitive.Root>
         ))}
-        <ToastPrimitive.Viewport className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 outline-none" />
+        <ToastPrimitive.Viewport className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 outline-none print:hidden" />
       </ToastPrimitive.Provider>
     </ToastContext.Provider>
   );

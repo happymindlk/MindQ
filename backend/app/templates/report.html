@@ -15,8 +15,9 @@
         }
         {% endfor %}
 
-        /* A4, 16 mm side margins, 4 mm brand gradient across the top of every page,
-           footer (Q icon, both fixed notices, page number) on every page. */
+        /* A4 portrait (210 x 297 mm), 16 mm side margins (178 mm content width),
+           4 mm brand gradient across the top of every page, footer (Q icon, both
+           fixed notices, page number) on every page. */
         @page {
             size: A4 portrait;
             margin: 14mm 16mm 30mm 16mm;
@@ -55,7 +56,18 @@
             margin: 0 auto;
             color: #3D3A55;
             text-align: left;
+            overflow-wrap: break-word;
+            word-wrap: break-word;
         }
+        .mindq-report img { max-width: 100%; }
+        /* Fixed table layout: a long unbroken string (URL, e-mail, role name)
+           wraps inside its cell instead of widening the table past the 178 mm
+           content box and being clipped at the paper edge. */
+        .mq-header-top, .mq-meta-grid, .mq-takeaways, .mq-align-table, .mq-score-row,
+        .mq-subscale-row, .mq-q-top, .mq-strengths-risks {
+            table-layout: fixed;
+        }
+        .mindq-report td, .mindq-report th { overflow-wrap: break-word; word-wrap: break-word; }
         .mindq-report h1, .mindq-report h2, .mindq-report h3, .mindq-report p { margin: 0; }
         .avoid-break { page-break-inside: avoid; break-inside: avoid; }
 
@@ -393,7 +405,11 @@
         }
         .mq-group, .competency-section, .subscale-group { page-break-inside: auto; break-inside: auto; }
         p, li { orphans: 3; widows: 3; }
-        h2, h3 { break-after: avoid; page-break-after: avoid; }
+        /* A heading never ends a page: it moves with the first block it introduces. */
+        h2, h3, .mq-section-title, .mq-group-head, .mq-q-top, .mq-align-table thead {
+            break-after: avoid;
+            page-break-after: avoid;
+        }
     </style>
 </head>
 <body>

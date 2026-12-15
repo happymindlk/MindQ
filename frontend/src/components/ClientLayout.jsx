@@ -35,8 +35,8 @@ export default function ClientLayout() {
 
   return (
     <ToastProvider>
-      <div className="flex min-h-screen flex-col bg-canvas text-foreground">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-border bg-surface/95 px-4 backdrop-blur sm:px-6">
+      <div className="flex min-h-screen flex-col bg-canvas text-foreground print:block print:min-h-0 print:bg-white">
+        <header className="sticky top-0 z-30 flex h-14 print:hidden items-center justify-between gap-4 border-b border-border bg-surface/95 px-4 backdrop-blur sm:px-6">
           <Link
             to="/client/dashboard"
             className="flex min-w-0 items-center gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -64,12 +64,14 @@ export default function ClientLayout() {
             </button>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 print:max-w-none print:p-0">
           <RouteErrorBoundary>
             <KeepAliveOutlet patterns={CLIENT_KEEP_PATTERNS} />
           </RouteErrorBoundary>
         </main>
-        <PortalFooter showLegalLinks={false} />
+        <div className="print:hidden">
+          <PortalFooter showLegalLinks={false} />
+        </div>
       </div>
     </ToastProvider>
   );

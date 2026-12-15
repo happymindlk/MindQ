@@ -6,11 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invalidateQuery } from '../../lib/query-cache';
 import ClientCandidateReport from './candidate-report';
 
-const { getReportData, downloadReport, toast, renderReportPdf } = vi.hoisted(() => ({
+const { getReportData, downloadReport, toast } = vi.hoisted(() => ({
   getReportData: vi.fn(),
   downloadReport: vi.fn(),
   toast: vi.fn(),
-  renderReportPdf: vi.fn(),
 }));
 
 vi.mock('../../lib/clientApi', () => ({
@@ -19,11 +18,6 @@ vi.mock('../../lib/clientApi', () => ({
 
 vi.mock('../../components/ui/useToast', () => ({
   useToast: () => ({ toast }),
-}));
-
-vi.mock('../../features/mindq-report/render-report-pdf', () => ({
-  renderReportPdf,
-  saveBlob: vi.fn(),
 }));
 
 const REPORT = {
@@ -65,18 +59,16 @@ beforeEach(() => {
   getReportData.mockReset().mockResolvedValue(REPORT);
   downloadReport.mockReset().mockResolvedValue({ isHtml: false, synthesisStatus: 'ok', cacheState: 'HIT' });
   toast.mockReset();
-  renderReportPdf.mockReset();
 });
 
 describe('ClientCandidateReport download', () => {
-  it('downloads the server-rendered PDF, never rendering in the browser', async () => {
+  it('downloads the server-rendered PDF', async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText('Strong analytical candidate.');
     await user.click(screen.getByRole('button', { name: /Download PDF/ }));
 
     expect(downloadReport).toHaveBeenCalledWith('cand-1');
-    expect(renderReportPdf).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Report ready' }));
   });
 
