@@ -68,6 +68,29 @@ describe('ProtectedRoute', () => {
     expect(screen.getByText('client login')).toBeInTheDocument();
   });
 
+  it('waits for role hydration instead of bouncing a restored admin to client login', () => {
+    // Hard refresh: session restored, hr_users role lookup still in flight.
+    auth.current = { ...baseAuth, loading: true, isOps: false };
+    renderAt();
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.queryByText('client login')).not.toBeInTheDocument();
+    expect(screen.queryByText('ops dashboard')).not.toBeInTheDocument();
+  });
+
+  it('waits for hydration before redirecting a cold boot with no session yet', () => {
+    auth.current = { ...baseAuth, loading: true, session: null, isOps: false };
+    renderAt();
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.queryByText('admin login')).not.toBeInTheDocument();
+    expect(screen.queryByText('client login')).not.toBeInTheDocument();
+  });
+
+  it('keeps a mounted ops tree during background auth loading', () => {
+    auth.current = { ...baseAuth, loading: true };
+    renderAt();
+    expect(screen.getByText('ops dashboard')).toBeInTheDocument();
+  });
+
   it('redirects signed-out visitors to the admin login', () => {
     auth.current = { ...baseAuth, session: null };
     renderAt();

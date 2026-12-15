@@ -87,6 +87,15 @@ export function AuthProvider({ children }) {
       }
       return resolved;
     } catch {
+      // A concurrent lookup (cold boot + INITIAL_SESSION) may already have
+      // resolved this user's membership; a late failure must not drop the role
+      // and demote a valid admin to the client portal.
+      const resolvedProfile = profileRef.current;
+      if (resolvedProfile && resolvedProfile.user_id === nextUserId) {
+        const resolved = resolvedProfile.corporate_id || jwtCorp || null;
+        setCorporateId(resolved);
+        return resolved;
+      }
       // Fall back to JWT claim if the membership lookup fails (network / API down).
       setProfile(null);
       setCorporateId(jwtCorp);
