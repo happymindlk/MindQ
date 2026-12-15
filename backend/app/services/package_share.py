@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
+from app.services.report_tier import normalize_report_plan
 from app.jobs.enqueue import enqueue_package_share
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -160,6 +161,7 @@ async def list_corporate_packages(
                 id=package.id,
                 title=package.title,
                 target_role=package.target_role,
+                report_plan=normalize_report_plan(getattr(package, "report_plan", None)),
                 status=status,
                 access_code=package.access_code,
                 invited_count=int(invited or 0),

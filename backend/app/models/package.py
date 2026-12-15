@@ -24,6 +24,11 @@ class Package(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=True)
     target_role: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Client plan for this package: "A" (Essentials report) or "B" / "C" (Full
+    # report). Decides the MindQ report tier; see app.services.report_tier.
+    report_plan: Mapped[str] = mapped_column(
+        String(1), default="B", server_default="B", nullable=False
+    )
     access_code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
     track_secret: Mapped[str] = mapped_column(
         String(64), unique=True, nullable=False, default=_track_secret

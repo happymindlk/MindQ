@@ -4,6 +4,7 @@ import { CalendarClock, Pencil, Send, Trash2, Users } from 'lucide-react';
 import Badge from '../../../components/ui/Badge';
 import Button from '../../../components/ui/Button';
 import DeadlineLabel from '../../../features/package-schedule/deadline-label';
+import { reportPlanLabel } from '../../../lib/report-plan';
 
 const STATUS_BADGE = {
   draft: { variant: 'draft', label: 'Draft' },
@@ -44,6 +45,8 @@ function CorporatePackageCard({ pkg, corporateId, onShare, onShareWithCandidates
           <h3 className="truncate font-display text-sm font-bold text-slate-900 dark:text-slate-100">{pkg.title}</h3>
           <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
             {pkg.target_role || 'No target role'}
+            {' · '}
+            {reportPlanLabel(pkg.report_plan)}
           </p>
           <DeadlineLabel closeTime={pkg.close_time} className="mt-1" />
         </div>
