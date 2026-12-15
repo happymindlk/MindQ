@@ -8,13 +8,14 @@ from uuid import UUID
 
 from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import HRUserContext, get_current_ops_user
 from app.database import get_db
 from app.exceptions import schema_drift_detail
+from app.models.candidate import Candidate
 from app.models.corporate import Corporate
 from app.schemas.client_package import (
     AdminCandidateOverviewRow,
@@ -35,6 +36,7 @@ from app.schemas.client_package import (
     PackageScheduleResponse,
     PackageScheduleUpdate,
 )
+from app.schemas.mindq_report import SynthesisResetResponse
 from app.services.package_completion import (
     build_module_progress,
     deadline_passed,
@@ -60,6 +62,7 @@ from app.services.storage import (
     upload_logo,
     validate_logo_upload,
 )
+from app.services.report_readiness import heal_report_synthesis
 from app.services.supabase_admin import SupabaseAdminError, invite_hr_user_by_email
 
 router = APIRouter()
@@ -506,6 +509,54 @@ async def list_admin_candidate_modules(
     except ProgrammingError as exc:
         raise HTTPException(status_code=503, detail=schema_drift_detail(exc)) from exc
     return [m.as_dict() for m in modules]
+
+
+@router.post(
+    "/candidates/{candidate_id}/synthesis/reset",
+    response_model=SynthesisResetResponse,
+)
+async def reset_candidate_synthesis(
+    candidate_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    ops: HRUserContext = Depends(get_current_ops_user),
+) -> SynthesisResetResponse:
+    """Reset a candidate's report-synthesis budget and re-queue synthesis.
+
+    Escape hatch for a candidate whose narrative used up
+    ``MAX_CANDIDATE_SYNTHESIS_ATTEMPTS`` (e.g. during a provider outage).
+    Ops-only. The re-queue goes through the usual in-flight lock, so calling
+    this twice never starts two runs.
+
+    Args:
+        candidate_id: Target candidate UUID.
+        db: Async database session.
+        ops: Authenticated ops user.
+
+    Returns:
+        The new attempt count (0) and whether a synthesis run was queued.
+
+    Raises:
+        HTTPException: 404 when the candidate does not exist or was deleted.
+    """
+    reset = (
+        await db.execute(
+            update(Candidate)
+            .where(Candidate.id == candidate_id, Candidate.deleted_at.is_(None))
+            .values(synthesis_attempt_count=0)
+            .returning(Candidate.id)
+        )
+    ).scalar_one_or_none()
+    if reset is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    await db.commit()
+    logger.info(
+        "report_synthesis_attempts_reset candidate_id=%s actor_id=%s",
+        candidate_id,
+        ops.user_id,
+        extra={"event": "report_synthesis_attempts_reset"},
+    )
+    requeued = await heal_report_synthesis(candidate_id)
+    return SynthesisResetResponse(synthesis_attempt_count=0, requeued=requeued)
 
 
 @router.get("/candidates/{candidate_id}/scorecard", response_model=AdminCandidateScorecard)

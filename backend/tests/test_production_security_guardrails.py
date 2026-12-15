@@ -135,17 +135,18 @@ def test_prompt_builder_wraps_candidate_answers_in_candidate_response_data():
 
 
 def test_per_candidate_synthesis_cap_blocks_excessive_triggers():
-    assert MAX_CANDIDATE_SYNTHESIS_ATTEMPTS == 3
+    assert MAX_CANDIDATE_SYNTHESIS_ATTEMPTS == 5
     assert synthesis_cap_reached(0) is False
-    assert synthesis_cap_reached(2) is False
-    assert synthesis_cap_reached(3) is True
+    assert synthesis_cap_reached(4) is False
+    assert synthesis_cap_reached(5) is True
     assert synthesis_cap_reached(99) is True
 
     assert_synthesis_attempt_allowed(0)
-    assert_synthesis_attempt_allowed(2)
+    assert_synthesis_attempt_allowed(4)
     with pytest.raises(SynthesisCapExceeded) as exc:
-        assert_synthesis_attempt_allowed(3)
-    assert "maximum 3" in str(exc.value).lower() or "3" in str(exc.value)
+        assert_synthesis_attempt_allowed(5)
+    # The message is derived from the constant, never hardcoded.
+    assert "maximum 5 synthesis attempts" in str(exc.value).lower()
 
 
 @pytest.mark.asyncio

@@ -19,14 +19,15 @@ import hashlib
 import json
 import logging
 import re
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -64,6 +65,7 @@ from app.services.report_synthesis import (
     prompt_assessments,
 )
 from app.services.scoring import _extract_answer, _parse_number, crt_credit, sjt_credit
+from app.synthesis_limits import MAX_CANDIDATE_SYNTHESIS_ATTEMPTS
 
 logger = logging.getLogger(__name__)
 
@@ -83,10 +85,15 @@ SYNTHESIS_THINKING_BUDGET = 512
 SYNTHESIS_TIMEOUT_MS = 60_000
 # Transient 429 / 503 / network timeouts within a single Gemini run.
 SYNTHESIS_MAX_ATTEMPTS = 3
-# Hard lifetime cap on discrete synthesis *runs* per candidate (cost-drain).
-# Does not count in-run capacity retries; each entry into
-# ``score_against_jd_with_model`` (via ``get_or_evaluate``) claims one slot.
-MAX_CANDIDATE_SYNTHESIS_ATTEMPTS = 3
+# Hard lifetime cap on discrete synthesis *runs* per candidate (cost-drain);
+# defined in ``app.synthesis_limits`` and re-exported here. In-run capacity
+# retries are not counted. ``get_or_evaluate`` claims one slot per run and
+# refunds it when the run never got a completion back from the provider.
+# Headroom kept between the synthesis deadline and the ARQ job timeout, so a
+# slow run times out (and records ``failed``) instead of being killed by ARQ.
+SYNTHESIS_JOB_HEADROOM_SECONDS = 30
+# Run-lock TTL margin above the synthesis deadline.
+SYNTHESIS_RUN_LOCK_GRACE_SECONDS = 30
 # Report polling re-reads the cache every few seconds. ``claim_report_refresh``
 # uses this window so a persistent provider outage cannot turn each poll into
 # a paid Gemini call. A failed row itself always requests a refresh on open.
@@ -103,7 +110,7 @@ def synthesis_cap_reached(
 
     Args:
         attempt_count: Persisted ``candidates.synthesis_attempt_count``.
-        max_attempts: Lifetime run cap (default 3).
+        max_attempts: Lifetime run cap (``MAX_CANDIDATE_SYNTHESIS_ATTEMPTS``).
 
     Returns:
         True when ``attempt_count >= max_attempts``.
@@ -120,13 +127,132 @@ def assert_synthesis_attempt_allowed(
 
     Args:
         attempt_count: Persisted attempt counter before claiming a new run.
-        max_attempts: Lifetime run cap (default 3).
+        max_attempts: Lifetime run cap (``MAX_CANDIDATE_SYNTHESIS_ATTEMPTS``).
 
     Raises:
         SynthesisCapExceeded: Budget already exhausted.
     """
     if synthesis_cap_reached(attempt_count, max_attempts=max_attempts):
         raise SynthesisCapExceeded()
+
+
+def synthesis_deadline_seconds() -> float:
+    """Wall-clock budget for one synthesis run, inside the ARQ job window.
+
+    ``overall_deadline_seconds`` covers every retry, backoff and fallback
+    model, which in the background profile exceeds ``ARQ_JOB_TIMEOUT``. ARQ
+    would then cancel the job mid-run, leaving no ``failed`` row behind.
+
+    Returns:
+        ``min(overall_deadline_seconds(), ARQ_JOB_TIMEOUT - headroom)``, at
+        least one second.
+    """
+    job_window = float(settings.ARQ_JOB_TIMEOUT) - SYNTHESIS_JOB_HEADROOM_SECONDS
+    return max(1.0, min(overall_deadline_seconds(), job_window))
+
+
+# --- cross-process synthesis run lock ------------------------------------------------
+
+# Process-memory fallback when Redis is unavailable: candidate -> (token, taken_at).
+_local_run_locks: dict[UUID, tuple[str, float]] = {}
+_RELEASE_RUN_LOCK_LUA = (
+    "if redis.call('get', KEYS[1]) == ARGV[1] then "
+    "return redis.call('del', KEYS[1]) else return 0 end"
+)
+
+
+def _run_lock_key(candidate_id: UUID) -> str:
+    return f"mindq:synthesis_run:{candidate_id}"
+
+
+def _run_lock_ttl_seconds() -> int:
+    return int(synthesis_deadline_seconds()) + 1 + SYNTHESIS_RUN_LOCK_GRACE_SECONDS
+
+
+def _arq_pool() -> Any:
+    # Lazy: app.jobs imports background, which imports this module.
+    from app.jobs.settings import get_arq_pool
+
+    return get_arq_pool()
+
+
+async def acquire_synthesis_run_lock(
+    candidate_id: UUID, *, now: float | None = None
+) -> str | None:
+    """Take the per-candidate synthesis run lock (Redis ``SET NX EX``).
+
+    Shared by every API and worker process through Redis; falls back to a
+    process-memory lock with the same TTL when Redis is missing or erroring.
+
+    Args:
+        candidate_id: Candidate about to synthesize.
+        now: Monotonic clock override for the in-memory fallback (tests).
+
+    Returns:
+        An ownership token to pass to ``release_synthesis_run_lock``, or
+        ``None`` when another run holds the lock.
+    """
+    token = uuid4().hex
+    ttl = _run_lock_ttl_seconds()
+    pool = _arq_pool()
+    if pool is not None:
+        try:
+            acquired = await pool.set(_run_lock_key(candidate_id), token, ex=ttl, nx=True)
+            return token if acquired else None
+        except Exception:  # noqa: BLE001 - fall back to process memory
+            logger.warning(
+                "synthesis_run_lock_redis_failed candidate_id=%s", candidate_id
+            )
+    current = time.monotonic() if now is None else now
+    held = _local_run_locks.get(candidate_id)
+    if held is not None and current - held[1] < ttl:
+        return None
+    _local_run_locks[candidate_id] = (token, current)
+    return token
+
+
+async def release_synthesis_run_lock(candidate_id: UUID, token: str) -> None:
+    """Release the run lock only if ``token`` still owns it. Never raises.
+
+    Args:
+        candidate_id: Candidate whose lock to release.
+        token: Value returned by ``acquire_synthesis_run_lock``.
+    """
+    held = _local_run_locks.get(candidate_id)
+    if held is not None and held[0] == token:
+        _local_run_locks.pop(candidate_id, None)
+    pool = _arq_pool()
+    if pool is None:
+        return
+    try:
+        await pool.eval(_RELEASE_RUN_LOCK_LUA, 1, _run_lock_key(candidate_id), token)
+    except Exception:  # noqa: BLE001 - the TTL expires the lock anyway
+        logger.warning(
+            "synthesis_run_lock_release_failed candidate_id=%s", candidate_id
+        )
+
+
+def reset_synthesis_run_locks() -> None:
+    """Drop in-process run locks (tests)."""
+    _local_run_locks.clear()
+
+
+class _CompletionCounter:
+    """Wraps a completer and counts completions the provider returned.
+
+    A synthesis attempt only counts against the cap when at least one
+    completion came back; calls are made on the Gemini executor thread.
+    """
+
+    def __init__(self, inner: CompleteFn) -> None:
+        self._inner = inner
+        self.returned = 0
+
+    def __call__(self, prompt: str) -> str:
+        raw = self._inner(prompt)
+        self.returned += 1
+        return raw
+
 
 CacheState = Literal[
     "ok", "skipped", "missing", "stale", "failed", "held_for_review", "capped"
@@ -1261,7 +1387,10 @@ class JdScoringService:
     ) -> tuple[ReportNarrative | None, str]:
         """Return the cached or freshly generated report synthesis.
 
-        Status is one of: cached, generated, skipped, failed, held_for_review.
+        Status is one of: cached, generated, skipped, failed, held_for_review,
+        capped, generating. ``generating`` means another process holds the
+        per-candidate run lock; nothing is claimed or called. A claimed
+        attempt that never gets a completion back is refunded.
         Failures never raise to the report download path; they are persisted as
         ``status='failed'`` rows (with ``last_error``) so HR and ops can see
         them, and retried on the next call after cooldown. Hard-list wording
@@ -1299,25 +1428,9 @@ class JdScoringService:
             logger.info("jd_scoring_skipped_no_completed candidate_id=%s", candidate.id)
             return None, "skipped"
         digest = synthesis_cache_key(jd, outcomes)
-        existing = (
-            await session.execute(
-                select(CandidateEvaluation).where(
-                    CandidateEvaluation.candidate_id == candidate.id
-                )
-            )
-        ).scalars().first()
-        if existing and existing.jd_hash == digest and evaluation_is_readable(existing):
-            try:
-                narrative = ReportNarrative.model_validate(existing.payload)
-            except ValidationError:
-                logger.warning(
-                    "jd_scoring_cache_invalid candidate_id=%s", candidate.id
-                )
-            else:
-                status = getattr(existing, "status", None) or EVAL_STATUS_OK
-                if status == EVAL_STATUS_HELD:
-                    return narrative, "held_for_review"
-                return narrative, "cached"
+        cached = await JdScoringService._read_readable(session, candidate.id, digest)
+        if cached is not None:
+            return cached
 
         # Snapshot scalars BEFORE releasing the caller's transaction.
         # ``rollback()`` expires ORM attributes even with expire_on_commit=False;
@@ -1337,130 +1450,232 @@ class JdScoringService:
         )
         assessment_scores = prompt_assessments(outcomes)
 
+        # One run per candidate across every process; a second caller neither
+        # claims an attempt nor calls Gemini.
+        lock_token = await acquire_synthesis_run_lock(candidate_id)
+        if lock_token is None:
+            logger.info("report_synthesis_run_locked candidate_id=%s", candidate_id)
+            return None, "generating"
+
+        claimed = False
+        counter = _CompletionCounter(complete or complete_with_gemini)
         try:
-            await JdScoringService.claim_synthesis_attempt(session, candidate_id)
-        except SynthesisCapExceeded as exc:
+            # The lock holder before us may have just persisted this digest.
+            cached = await JdScoringService._read_readable(
+                session, candidate_id, digest, refresh=True
+            )
+            if cached is not None:
+                return cached
+
+            try:
+                await JdScoringService.claim_synthesis_attempt(session, candidate_id)
+                claimed = True
+            except SynthesisCapExceeded as exc:
+                logger.warning(
+                    "report_synthesis_cap_exceeded candidate_id=%s attempts=%s",
+                    candidate_id,
+                    getattr(candidate, "synthesis_attempt_count", None),
+                )
+                await JdScoringService._record_failure(
+                    candidate_id,
+                    corporate_id,
+                    package_id,
+                    digest,
+                    str(exc),
+                )
+                return None, "capped"
+            except Exception as exc:
+                # Claim must never raise into the report/submit path.
+                logger.exception(
+                    "report_synthesis_claim_failed",
+                    extra={"candidate_id": str(candidate_id)},
+                )
+                await JdScoringService._record_failure(
+                    candidate_id,
+                    corporate_id,
+                    package_id,
+                    digest,
+                    _exception_text(exc),
+                )
+                return None, "failed"
+
+            # Do not hold an open Supabase/pooler transaction across Gemini
+            # (often 40–60s with retries); idle-in-transaction kills the socket.
+            await JdScoringService._release_read_transaction(session)
+
+            deadline = synthesis_deadline_seconds()
+            try:
+                evaluation, model, usage = await asyncio.wait_for(
+                    run_gemini_call(
+                        score_against_jd_with_model,
+                        job_description=jd,
+                        candidate_name=candidate_name,
+                        package_title=package_title,
+                        evidence=evidence,
+                        assessment_scores=assessment_scores,
+                        target_role=target_role,
+                        complete=counter,
+                    ),
+                    timeout=deadline,
+                )
+            except asyncio.TimeoutError as exc:
+                logger.exception(
+                    "report_synthesis_failed",
+                    extra={"candidate_id": str(candidate_id)},
+                )
+                message = _exception_text(exc)
+                if message == type(exc).__name__:
+                    message = f"{message}: timeout after {deadline:.0f}s"
+                await JdScoringService._record_failure(
+                    candidate_id,
+                    corporate_id,
+                    package_id,
+                    digest,
+                    message,
+                )
+                return None, "failed"
+            except HeldForReviewError as exc:
+                hit = exc.details[0] if exc.details else None
+                logger.error(
+                    "report_synthesis_held_for_review candidate_id=%s error=%s "
+                    "field=%s match=%s context=%s",
+                    candidate_id,
+                    exc,
+                    getattr(hit, "field", None),
+                    getattr(hit, "match", None),
+                    getattr(hit, "context", None),
+                )
+                await JdScoringService._record_held(
+                    candidate_id,
+                    corporate_id,
+                    package_id,
+                    digest,
+                    exc.narrative,
+                    model=exc.model or settings.GEMINI_MODEL,
+                    usage=exc.usage,
+                    error=str(exc),
+                )
+                return exc.narrative, "held_for_review"
+            except Exception as exc:
+                # Fail-soft for submit/report; the provider error is logged and
+                # persisted. Never log candidate PII—only the candidate id.
+                logger.exception(
+                    "report_synthesis_failed",
+                    extra={"candidate_id": str(candidate_id)},
+                )
+                await JdScoringService._record_failure(
+                    candidate_id,
+                    corporate_id,
+                    package_id,
+                    digest,
+                    _exception_text(exc),
+                )
+                return None, "failed"
+
+            await JdScoringService._persist_ok(
+                candidate_id,
+                corporate_id,
+                package_id,
+                digest,
+                evaluation,
+                model=model,
+                usage=usage,
+            )
+            logger.info(
+                "jd_scoring_generated candidate_id=%s model=%s assessments=%s "
+                "prompt_tokens=%s output_tokens=%s estimated_cost_usd=%s",
+                candidate_id,
+                model,
+                len(evaluation.competency_breakdown),
+                (usage or {}).get("prompt_tokens"),
+                (usage or {}).get("candidates_tokens"),
+                (usage or {}).get("estimated_cost_usd"),
+            )
+            return evaluation, "generated"
+        except asyncio.CancelledError:
+            # Worker shutdown / job cancellation. The finally block refunds an
+            # attempt that never got a completion back; then propagate.
             logger.warning(
-                "report_synthesis_cap_exceeded candidate_id=%s attempts=%s",
+                "report_synthesis_cancelled candidate_id=%s completions=%s",
                 candidate_id,
-                getattr(candidate, "synthesis_attempt_count", None),
+                counter.returned,
             )
-            await JdScoringService._record_failure(
-                candidate_id,
-                corporate_id,
-                package_id,
-                digest,
-                str(exc),
-            )
-            return None, "capped"
-        except Exception as exc:
-            # Claim must never raise into the report/submit path.
-            logger.exception(
-                "report_synthesis_claim_failed",
-                extra={"candidate_id": str(candidate_id)},
-            )
-            await JdScoringService._record_failure(
-                candidate_id,
-                corporate_id,
-                package_id,
-                digest,
-                _exception_text(exc),
-            )
-            return None, "failed"
+            raise
+        finally:
+            if claimed and counter.returned == 0:
+                # Nothing came back from the provider: this run cost nothing
+                # and must not spend the candidate's budget.
+                await asyncio.shield(
+                    JdScoringService.refund_synthesis_attempt(candidate_id)
+                )
+            await asyncio.shield(release_synthesis_run_lock(candidate_id, lock_token))
 
-        # Do not hold an open Supabase/pooler transaction across Gemini
-        # (often 40–60s with retries); idle-in-transaction kills the socket.
-        await JdScoringService._release_read_transaction(session)
+    @staticmethod
+    async def _read_readable(
+        session: AsyncSession,
+        candidate_id: UUID,
+        digest: str,
+        *,
+        refresh: bool = False,
+    ) -> tuple[ReportNarrative, str] | None:
+        """Return the stored narrative for ``digest`` when it is readable.
 
+        Args:
+            session: Async SQLAlchemy session.
+            candidate_id: Candidate being scored.
+            digest: Synthesis cache key for the current inputs.
+            refresh: Bypass the session identity map (re-read after taking the
+                run lock, when another process may have just written the row).
+
+        Returns:
+            ``(narrative, "cached" | "held_for_review")`` or ``None``.
+        """
+        stmt = select(CandidateEvaluation).where(
+            CandidateEvaluation.candidate_id == candidate_id
+        )
+        if refresh:
+            stmt = stmt.execution_options(populate_existing=True)
+        existing = (await session.execute(stmt)).scalars().first()
+        if not (existing and existing.jd_hash == digest and evaluation_is_readable(existing)):
+            return None
         try:
-            evaluation, model, usage = await asyncio.wait_for(
-                run_gemini_call(
-                    score_against_jd_with_model,
-                    job_description=jd,
-                    candidate_name=candidate_name,
-                    package_title=package_title,
-                    evidence=evidence,
-                    assessment_scores=assessment_scores,
-                    target_role=target_role,
-                    complete=complete,
-                ),
-                timeout=overall_deadline_seconds(),
-            )
-        except asyncio.TimeoutError as exc:
-            deadline = overall_deadline_seconds()
-            logger.exception(
-                "report_synthesis_failed",
-                extra={"candidate_id": str(candidate_id)},
-            )
-            message = _exception_text(exc)
-            if message == type(exc).__name__:
-                message = f"{message}: timeout after {deadline:.0f}s"
-            await JdScoringService._record_failure(
-                candidate_id,
-                corporate_id,
-                package_id,
-                digest,
-                message,
-            )
-            return None, "failed"
-        except HeldForReviewError as exc:
-            hit = exc.details[0] if exc.details else None
-            logger.error(
-                "report_synthesis_held_for_review candidate_id=%s error=%s "
-                "field=%s match=%s context=%s",
-                candidate_id,
-                exc,
-                getattr(hit, "field", None),
-                getattr(hit, "match", None),
-                getattr(hit, "context", None),
-            )
-            await JdScoringService._record_held(
-                candidate_id,
-                corporate_id,
-                package_id,
-                digest,
-                exc.narrative,
-                model=exc.model or settings.GEMINI_MODEL,
-                usage=exc.usage,
-                error=str(exc),
-            )
-            return exc.narrative, "held_for_review"
-        except Exception as exc:
-            # Fail-soft for submit/report; the provider error is logged and persisted.
-            # Never log candidate PII (name/email/phone)—only the candidate id.
-            logger.exception(
-                "report_synthesis_failed",
-                extra={"candidate_id": str(candidate_id)},
-            )
-            await JdScoringService._record_failure(
-                candidate_id,
-                corporate_id,
-                package_id,
-                digest,
-                _exception_text(exc),
-            )
-            return None, "failed"
+            narrative = ReportNarrative.model_validate(existing.payload)
+        except ValidationError:
+            logger.warning("jd_scoring_cache_invalid candidate_id=%s", candidate_id)
+            return None
+        status = getattr(existing, "status", None) or EVAL_STATUS_OK
+        if status == EVAL_STATUS_HELD:
+            return narrative, "held_for_review"
+        return narrative, "cached"
 
-        await JdScoringService._persist_ok(
-            candidate_id,
-            corporate_id,
-            package_id,
-            digest,
-            evaluation,
-            model=model,
-            usage=usage,
-        )
-        logger.info(
-            "jd_scoring_generated candidate_id=%s model=%s assessments=%s "
-            "prompt_tokens=%s output_tokens=%s estimated_cost_usd=%s",
-            candidate_id,
-            model,
-            len(evaluation.competency_breakdown),
-            (usage or {}).get("prompt_tokens"),
-            (usage or {}).get("candidates_tokens"),
-            (usage or {}).get("estimated_cost_usd"),
-        )
-        return evaluation, "generated"
+    @staticmethod
+    async def refund_synthesis_attempt(candidate_id: UUID) -> None:
+        """Give back one claimed synthesis slot. Never raises.
+
+        Called only for an attempt this run claimed itself and that never got
+        a completion back from the provider (cancelled, failed before or
+        while calling, provider unreachable).
+
+        Args:
+            candidate_id: Candidate whose claimed slot to return.
+        """
+        try:
+            async with SessionLocal() as session:
+                await session.execute(
+                    update(Candidate)
+                    .where(Candidate.id == candidate_id)
+                    .values(
+                        synthesis_attempt_count=func.greatest(
+                            Candidate.synthesis_attempt_count - 1, 0
+                        )
+                    )
+                )
+                await session.commit()
+            logger.info("report_synthesis_attempt_refunded candidate_id=%s", candidate_id)
+        except Exception:
+            logger.exception(
+                "report_synthesis_refund_failed candidate_id=%s", candidate_id
+            )
 
     @staticmethod
     async def claim_synthesis_attempt(
@@ -1477,7 +1692,7 @@ class JdScoringService:
         Args:
             session: Async DB session (must still be open).
             candidate_id: Candidate about to enter a Gemini synthesis run.
-            max_attempts: Lifetime run cap (default 3).
+            max_attempts: Lifetime run cap (``MAX_CANDIDATE_SYNTHESIS_ATTEMPTS``).
 
         Returns:
             The new attempt count after a successful claim.

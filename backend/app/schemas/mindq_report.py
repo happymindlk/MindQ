@@ -196,6 +196,15 @@ class ReportRetryResponse(BaseModel):
     report_status: ReportStatus
 
 
+class SynthesisResetResponse(BaseModel):
+    """Result of an ops reset of a candidate's report-synthesis budget."""
+
+    synthesis_attempt_count: int
+    requeued: bool = Field(
+        description="True when this call queued a fresh synthesis run.",
+    )
+
+
 def role_alignment_for_report(items: list[Any] | None) -> list[RoleAlignmentReportItem]:
     """Map Gemini role_alignment rows onto the HTTP report shape.
 

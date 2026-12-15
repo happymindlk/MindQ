@@ -16,7 +16,7 @@ from app.auth import HRUserContext, get_current_hr_user
 from app.database import get_db
 from app.schemas.jd_evaluation import ReportNarrative
 from app.services import background
-from app.services.jd_scoring import CachedSynthesis
+from app.services.jd_scoring import MAX_CANDIDATE_SYNTHESIS_ATTEMPTS, CachedSynthesis
 
 DONE = datetime(2026, 10, 1, 9, 0, tzinfo=timezone.utc)
 
@@ -444,7 +444,7 @@ async def test_resolve_reports_failed_only_once_auto_retries_are_spent(monkeypat
         CachedSynthesis(None, "failed", needs_refresh=True),
         missing_open_evals=False,
         queue_refresh=True,
-        synthesis_attempts=3,
+        synthesis_attempts=MAX_CANDIDATE_SYNTHESIS_ATTEMPTS,
     )
     assert status == "failed"
     enqueue.assert_not_awaited()

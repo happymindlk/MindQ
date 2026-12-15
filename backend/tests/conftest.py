@@ -22,11 +22,14 @@ def _arq_pool_isolated():
 @pytest.fixture(autouse=True)
 def _report_heal_state_isolated():
     """Synthesis locks / retry markers live in process memory without Redis."""
+    from app.services.jd_scoring import reset_synthesis_run_locks
     from app.services.report_readiness import reset_report_retry_marks
 
     reset_report_retry_marks()
+    reset_synthesis_run_locks()
     yield
     reset_report_retry_marks()
+    reset_synthesis_run_locks()
 
 
 @pytest_asyncio.fixture

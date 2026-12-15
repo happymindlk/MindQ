@@ -1096,9 +1096,10 @@ async def test_get_or_evaluate_persists_failed_status_on_provider_error(monkeypa
     )
     assert evaluation is None
     assert status == "failed"
-    # Claim (cost-drain slot) + failed-row persist.
-    assert session.commits == 2
-    assert session.synthesis_claims == 1
+    # Claim + failed-row persist + refund: no completion ever came back, so
+    # the claimed slot is returned (two UPDATEs: claim, then refund).
+    assert session.commits == 3
+    assert session.synthesis_claims == 2
     row = session.added[0]
     assert row.status == EVAL_STATUS_FAILED
     assert "503 UNAVAILABLE" in row.last_error
