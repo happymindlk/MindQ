@@ -283,7 +283,15 @@ def test_build_report_view_exposes_design_guide_narrative_sections():
         {
             "headline": "  Results align with the analytical priority.  ",
             "key_takeaways": ["One.", "Two.", "Three.", "Four (dropped)."],
-            "interview_focus_areas": ["Prioritising under pressure", ""],
+            "interview_focus_areas": [
+                {"topic": "Prioritising under pressure",
+                 "linked_to": "Priority: Composure under pressure and change (Important), not assessed",
+                 "why": "Not measured; the role has tight deadlines.",
+                 "questions": ["Walk me through a week with competing deadlines.", "", "What changed?", "Third (dropped)."],
+                 "listen_for": "How they prioritised."},
+                "Legacy string item (dropped)",
+                {"topic": "", "questions": ["No topic (dropped)."]},
+            ],
             "verify_separately": ["SQL proficiency"],
             "role_alignment": [
                 {"capability_key": "cap_initiative", "capability_label": "Initiative and ownership",
@@ -300,7 +308,11 @@ def test_build_report_view_exposes_design_guide_narrative_sections():
     )
     assert view["headline"] == "Results align with the analytical priority."
     assert view["takeaways"] == ["One.", "Two.", "Three."]
-    assert view["interview_focus"] == ["Prioritising under pressure"]
+    assert [item["topic"] for item in view["interview_focus"]] == ["Prioritising under pressure"]
+    card = view["interview_focus"][0]
+    assert card["not_assessed"] is True
+    # Blanks are dropped, then at most two questions are kept (v6).
+    assert card["questions"] == ["Walk me through a week with competing deadlines.", "What changed?"]
     assert view["verify_separately"] == ["SQL proficiency"]
     assert [r["label"] for r in view["role_alignment"]] == [
         "Analytical thinking and problem solving",

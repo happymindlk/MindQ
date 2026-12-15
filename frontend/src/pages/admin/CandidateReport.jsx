@@ -39,7 +39,7 @@ function readSynthesis(evaluation) {
   return {
     summary,
     strengths: list(payload.strengths),
-    risks: list(payload.areas_to_explore ?? payload.risks_and_antipatterns),
+    risks: list(payload.areas_to_explore),
     summaryByName,
     ready: Boolean(summary),
   };

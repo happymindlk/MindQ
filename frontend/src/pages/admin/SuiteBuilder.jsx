@@ -41,6 +41,7 @@ import {
   writeSuiteDraft,
 } from '../../features/suite-builder/suite-draft-cache';
 import { CORPORATES_QUERY_KEY } from './corporates/use-corporates';
+import { DEFAULT_REPORT_PLAN, REPORT_PLAN_OPTIONS, normalizeReportPlan } from '../../lib/report-plan';
 
 /** Distinct from `admin:library-modules` — Suite Builder hits `/packages/modules`. */
 const PACKAGE_MODULES_QUERY_KEY = 'admin:package-modules';
@@ -63,6 +64,7 @@ function emptyCustom() {
     weight: 3,
   };
 }
+
 
 function CompanySelect({ corporates, value, disabled, onChange }) {
   const [open, setOpen] = useState(false);
@@ -295,6 +297,7 @@ function applyCachedSuiteFields(draft, setters) {
   setters.setTitle(draft.title || '');
   setters.setDescription(draft.description || '');
   setters.setTargetRole(draft.targetRole || '');
+  setters.setReportPlan(normalizeReportPlan(draft.reportPlan));
   setters.setOpenTime(draft.openTime || '');
   setters.setCloseTime(draft.closeTime || '');
   setters.setCartIds(Array.isArray(draft.cartIds) ? draft.cartIds : []);
@@ -329,6 +332,9 @@ export default function SuiteBuilder() {
   );
   const [targetRole, setTargetRole] = useState(
     () => readSuiteDraft(loadPackageId || null)?.targetRole || '',
+  );
+  const [reportPlan, setReportPlan] = useState(() =>
+    normalizeReportPlan(readSuiteDraft(loadPackageId || null)?.reportPlan),
   );
   const [openTime, setOpenTime] = useState(
     () => readSuiteDraft(loadPackageId || null)?.openTime || '',
@@ -438,6 +444,7 @@ export default function SuiteBuilder() {
       setTitle(pkg.title || '');
       setDescription(pkg.description || '');
       setTargetRole(pkg.target_role || '');
+      setReportPlan(normalizeReportPlan(pkg.report_plan));
       setOpenTime(toSriLankaInputValue(pkg.open_time));
       setCloseTime(toSriLankaInputValue(pkg.close_time));
       setStatus(pkg.status);
@@ -482,6 +489,7 @@ export default function SuiteBuilder() {
           setTitle,
           setDescription,
           setTargetRole,
+          setReportPlan,
           setOpenTime,
           setCloseTime,
           setCartIds,
@@ -609,6 +617,7 @@ export default function SuiteBuilder() {
     title,
     description,
     targetRole,
+    reportPlan,
     openTime,
     closeTime,
     cartIds,
@@ -630,6 +639,7 @@ export default function SuiteBuilder() {
         title,
         description,
         targetRole,
+        reportPlan,
         openTime,
         closeTime,
         cartIds,
@@ -643,6 +653,7 @@ export default function SuiteBuilder() {
     title,
     description,
     targetRole,
+    reportPlan,
     openTime,
     closeTime,
     cartIds,
@@ -662,6 +673,7 @@ export default function SuiteBuilder() {
         title: snap.title,
         description: snap.description,
         targetRole: snap.targetRole,
+        reportPlan: snap.reportPlan,
         openTime: snap.openTime,
         closeTime: snap.closeTime,
         cartIds: snap.cartIds,
@@ -856,6 +868,7 @@ export default function SuiteBuilder() {
         description: source.description,
         ...schedulePayload,
         target_role: String(source.targetRole || '').trim() || null,
+        report_plan: normalizeReportPlan(source.reportPlan),
         module_ids: source.cartIds,
         custom_questions: customPayload,
         module_question_overrides: overridesPayload,
@@ -881,6 +894,7 @@ export default function SuiteBuilder() {
             title: snap.title,
             description: snap.description,
             targetRole: snap.targetRole,
+            reportPlan: snap.reportPlan,
             openTime: snap.openTime,
             closeTime: snap.closeTime,
             cartIds: snap.cartIds,
@@ -952,6 +966,7 @@ export default function SuiteBuilder() {
     title,
     description,
     targetRole,
+    reportPlan,
     openTime,
     closeTime,
     cartIds,
@@ -1084,6 +1099,7 @@ export default function SuiteBuilder() {
     setTitle('');
     setDescription('');
     setTargetRole('');
+    setReportPlan(DEFAULT_REPORT_PLAN);
     setOpenTime('');
     setCloseTime('');
     setCartIds([]);
@@ -1247,6 +1263,31 @@ export default function SuiteBuilder() {
                 onChange={(e) => setTargetRole(e.target.value)}
                 placeholder="Analyst"
               />
+              <div>
+                <label
+                  className="uppercase tracking-wider text-xs text-slate-500 dark:text-slate-400 mb-1.5 block"
+                  htmlFor="report-plan"
+                >
+                  Client plan
+                </label>
+                <select
+                  id="report-plan"
+                  value={reportPlan}
+                  disabled={readOnly}
+                  onChange={(e) => setReportPlan(normalizeReportPlan(e.target.value))}
+                  aria-describedby="report-plan-help"
+                  className={`${fieldClass} h-9 disabled:opacity-50`}
+                >
+                  {REPORT_PLAN_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <p id="report-plan-help" className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">
+                  Sets the candidate report: Essentials for Plan A, Full for Plans B and C.
+                </p>
+              </div>
               <Input
                 label="Opens (IST / GMT+5:30)"
                 type="datetime-local"

@@ -9,16 +9,28 @@ import {
   FOOTER_ENTITY,
   FOOTER_NOTICE_PREFIX,
   FOOTER_NOTICE_SUFFIX,
+  COVERAGE_NOTE,
   IMPORTANCE_DISPLAY,
   INTERVIEW_FOCUS_EMPTY,
+  INTERVIEW_NOTE,
   REPORT_TITLE,
   RESPONSIBLE_USE_STATEMENT,
   ROLE_ALIGNMENT_EMPTY,
+  SECTION_BADGES,
   SECTION_TITLES,
+  TIER_LABELS,
 } from './report-copy';
 import { REPORT_FONT_FACE_CSS } from './report-fonts';
 import { PREPARING_INSIGHTS_COPY } from './report-readiness';
 import { safeLogoUrl } from './report-logo';
+import {
+  DotListSection,
+  HeldSection,
+  InterviewFocusCards,
+  PriorityCoverageList,
+  SectionTitle,
+} from './report-sections';
+import { toInterviewFocus, toPriorityCoverage } from './report-v6-data';
 import { REPORT_CSS } from './report-styles';
 import { visibleSubscales } from './report-subscales';
 
@@ -157,7 +169,7 @@ function NarrativeSkeleton({ lines, label }) {
 
 /**
  * @typedef {{ name: string, mean: number | null, positionPct: number | null, band: string | null }} SubscaleRow
- * @typedef {{ category: string, assessmentName: string, score: number | null, displayScore: string | null, band: string | null, scoreKind: string | null, summary: string, subscales: SubscaleRow[], timedOut: boolean, notStarted: boolean, withheld: boolean, statusLabel: string | null, statusNote: string | null }} BreakdownRow
+ * @typedef {{ category: string, assessmentName: string, score: number | null, displayScore: string | null, band: string | null, scoreKind: string | null, summary: string, subscaleNotes?: string[], subscales: SubscaleRow[], timedOut: boolean, notStarted: boolean, withheld: boolean, statusLabel: string | null, statusNote: string | null }} BreakdownRow
  * @typedef {{ category: string, average: number | null, rows: BreakdownRow[], summary: string | null }} CategoryGroup
  */
 
@@ -280,7 +292,21 @@ function toBreakdownRows(raw) {
             ? String(item.band).trim()
             : null,
         scoreKind: item.score_kind != null ? String(item.score_kind) : null,
-        summary: String(item.performance_summary || '').trim(),
+        // v6: performance_summary and role_relevance print as one paragraph;
+        // trait modules show facet bars plus subscale notes instead.
+        summary:
+          subscales.length > 0
+            ? ''
+            : [item.performance_summary, item.role_relevance]
+                .map((part) => String(part || '').trim())
+                .filter(Boolean)
+                .join(' '),
+        subscaleNotes:
+          subscales.length > 0 && Array.isArray(item.subscale_notes)
+            ? item.subscale_notes
+                .map((note) => String((note && typeof note === 'object' ? note.note : note) || '').trim())
+                .filter(Boolean)
+            : [],
         subscales,
         timedOut,
         notStarted: false,
@@ -390,7 +416,13 @@ function toViewModel(data) {
         ? finishedRows.length
         : Math.max(0, reportedCompleted ?? 0);
 
+  const reportTier = data.report_tier === 'essentials' ? 'essentials' : 'full';
+  const full = reportTier === 'full';
+  const heldSections = new Set(Array.isArray(data.held_sections) ? data.held_sections : []);
+
   return {
+    reportTier,
+    heldSections,
     companyName: String(data.company_name || '').trim(),
     candidateName: String(data.candidate_full_name || 'Candidate'),
     candidateEmail: String(data.candidate_email || '—'),
@@ -403,21 +435,19 @@ function toViewModel(data) {
     headline: text(data.headline),
     takeaways: asList(data.key_takeaways).slice(0, 3),
     summary: text(data.executive_summary),
-    roleAlignment: toRoleAlignment(data.role_alignment),
+    priorityCoverage: toPriorityCoverage(data.priority_coverage),
+    roleAlignment: full ? toRoleAlignment(data.role_alignment) : [],
     synthesisStatus: typeof data.synthesis_status === 'string' ? data.synthesis_status : 'pending',
     strengths: asList(data.strengths),
-    risks: asList(data.areas_to_explore ?? data.risks_and_antipatterns),
-    interviewFocus: asList(data.interview_focus_areas),
+    risks: asList(data.areas_to_explore),
+    workEnvironment: full ? asList(data.work_environment_notes) : [],
+    interviewFocus: toInterviewFocus(data.interview_focus_areas),
+    supportSuggestions: full ? asList(data.support_suggestions) : [],
     verifySeparately: asList(data.verify_separately),
+    reliabilityNotes: asList(data.reliability_notes),
     groups: groupByCategory(breakdown, averages, toCategorySummaries(data.category_summaries)),
     customs: Array.isArray(data.custom_questions) ? data.custom_questions : [],
   };
-}
-
-/** Section heading with the small gradient marker. */
-/** @param {{ children: React.ReactNode, className?: string }} props */
-function SectionTitle({ children, className = '' }) {
-  return <h2 className={`mq-section-title ${className}`.trim()}>{children}</h2>;
 }
 
 /**
@@ -479,6 +509,11 @@ function CategoryBreakdown({ group, narrativeLoading = false }) {
                   ))}
                 </ul>
               )}
+              {(row.subscaleNotes || []).map((note) => (
+                <p key={note} className="mq-subscale-note">
+                  {note}
+                </p>
+              ))}
               {row.summary ? (
                 <p className="mq-score-summary">{row.summary}</p>
               ) : (
@@ -533,12 +568,16 @@ function RoleAlignmentTable({ rows }) {
  * preview and browser print. `backend/app/templates/report.html` mirrors it
  * section for section for the downloaded PDF.
  *
- * Order (MindQ report design guide):
- * - Page 1: name, headline callout, three takeaway cards, executive summary,
- *   role alignment table with the label note beneath.
- * - Page 2 onward: results by assessment (gradient bars, band text, never a
- *   percentage), technical detail, strengths and areas to explore side by
- *   side, interview focus areas, verify separately, responsible use.
+ * Order (prompt v6 section 7, Essentials and Full layout designs):
+ * - Header with the tier pill, headline callout, three takeaway cards,
+ *   executive summary.
+ * - Essentials: priority coverage + coverage note. Full: role alignment table
+ *   + label note.
+ * - Results by assessment (gradient bars, band text, never a percentage),
+ *   technical detail, strengths and areas to explore side by side.
+ * - Full: work environment notes. Both: interview focus cards + interview
+ *   note. Full: support suggestions. Both: verify separately, reliability
+ *   notes, responsible use.
  * - Footer on every printed page: Q icon and the two fixed notices.
  *
  * @param {{
@@ -555,9 +594,16 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
   const vm = toViewModel(data);
   const logo = safeLogoUrl(logoSrc ?? data.company_logo_url);
   const [firstGroup, ...restGroups] = vm.groups;
-  const showRoleAlignment = !vm.scoresWithheld;
+  const essentials = vm.reportTier === 'essentials';
+  const held = (key) => vm.heldSections.has(key);
+  // v6 section 7: Essentials shows Priority coverage and no Role alignment;
+  // Full shows Role alignment (coverage folded in).
+  const showPriorityCoverage =
+    essentials &&
+    !vm.scoresWithheld &&
+    (vm.priorityCoverage.length > 0 || held('priority_coverage'));
+  const showRoleAlignment = !essentials && !vm.scoresWithheld;
   const showInterviewFocus = !vm.scoresWithheld;
-  const showVerify = vm.verifySeparately.length > 0;
 
   return (
     <div className="mindq-report">
@@ -592,7 +638,10 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
                   )}
                 </div>
               </div>
-              <p className="mq-eyebrow">{REPORT_TITLE}</p>
+              <p className="mq-eyebrow-row">
+                <span className="mq-eyebrow">{REPORT_TITLE}</span>
+                <span className="mq-tier-pill">{TIER_LABELS[vm.reportTier]}</span>
+              </p>
               <h1 className="mq-title">{vm.candidateName}</h1>
               <dl className="mq-meta-grid">
                 <div>
@@ -649,7 +698,9 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
 
             <section className="mq-block summary-box" aria-label={SECTION_TITLES.summary}>
               <SectionTitle>{SECTION_TITLES.summary}</SectionTitle>
-              {vm.summary ? (
+              {held('executive_summary') ? (
+                <HeldSection />
+              ) : vm.summary ? (
                 <p className="mq-summary">{vm.summary}</p>
               ) : narrativeLoading ? (
                 <NarrativeSkeleton lines={5} label="Preparing executive summary" />
@@ -659,6 +710,23 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
             </section>
           </div>
 
+          {showPriorityCoverage && (
+            <section
+              className="mq-block mq-priority-coverage"
+              aria-label={SECTION_TITLES.priorityCoverage}
+            >
+              <SectionTitle badge={SECTION_BADGES.priorityCoverage} className={KEEP_TOGETHER}>
+                {SECTION_TITLES.priorityCoverage}
+              </SectionTitle>
+              {held('priority_coverage') ? (
+                <HeldSection />
+              ) : (
+                <PriorityCoverageList rows={vm.priorityCoverage} />
+              )}
+              <p className={`mq-note mq-coverage-note ${KEEP_TOGETHER}`}>{COVERAGE_NOTE}</p>
+            </section>
+          )}
+
           {showRoleAlignment && (
             <section
               className="mq-block mq-role-alignment"
@@ -666,7 +734,9 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
             >
               <div className={KEEP_TOGETHER} data-pdf-block>
                 <SectionTitle>{SECTION_TITLES.roleAlignment}</SectionTitle>
-                {vm.roleAlignment.length === 0 &&
+                {held('role_alignment') && <HeldSection />}
+                {!held('role_alignment') &&
+                  vm.roleAlignment.length === 0 &&
                   (narrativeLoading ? (
                     <NarrativeSkeleton lines={4} label="Preparing role alignment" />
                   ) : (
@@ -674,7 +744,7 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
                   ))}
               </div>
               {vm.roleAlignment.length > 0 && <RoleAlignmentTable rows={vm.roleAlignment} />}
-              <p className="mq-label-note">{ALIGNMENT_LABEL_NOTE}</p>
+              <p className={`mq-note mq-label-note ${KEEP_TOGETHER}`}>{ALIGNMENT_LABEL_NOTE}</p>
             </section>
           )}
 
@@ -688,6 +758,7 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
                 {/* Title travels with the first group so it is never orphaned at a page end. */}
                 <div className={KEEP_TOGETHER} data-pdf-block>
                   <SectionTitle>{SECTION_TITLES.results}</SectionTitle>
+                  {(held('competency_breakdown') || held('category_summaries')) && <HeldSection />}
                   {narrativeLoading && <PreparingCaption />}
                   <CategoryBreakdown group={firstGroup} narrativeLoading={narrativeLoading} />
                 </div>
@@ -784,50 +855,80 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
             )}
             <div className="mq-sr-col mq-sr-strengths strengths-block">
               <SectionTitle>{SECTION_TITLES.strengths}</SectionTitle>
-              <NarrativeList
-                items={vm.strengths}
-                loading={narrativeLoading}
-                label="Preparing strengths"
-                empty="No strengths recorded yet."
-              />
+              {held('strengths') ? (
+                <HeldSection />
+              ) : (
+                <NarrativeList
+                  items={vm.strengths}
+                  loading={narrativeLoading}
+                  label="Preparing strengths"
+                  empty="No strengths recorded yet."
+                />
+              )}
             </div>
             <div className="mq-sr-col mq-sr-risks areas-block">
               <SectionTitle>{SECTION_TITLES.areas}</SectionTitle>
-              <NarrativeList
-                items={vm.risks}
-                loading={narrativeLoading}
-                label="Preparing areas to explore"
-                empty="No areas to explore recorded yet."
-              />
+              {held('areas_to_explore') ? (
+                <HeldSection />
+              ) : (
+                <NarrativeList
+                  items={vm.risks}
+                  loading={narrativeLoading}
+                  label="Preparing areas to explore"
+                  empty="No areas to explore recorded yet."
+                />
+              )}
             </div>
           </section>
 
+          <DotListSection
+            title={SECTION_TITLES.workEnvironment}
+            items={vm.workEnvironment}
+            held={!essentials && held('work_environment_notes')}
+            badgeKey="workEnvironment"
+            className="mq-work-environment"
+          />
+
           {showInterviewFocus && (
-            <section
-              className={`mq-block mq-interview-focus ${KEEP_TOGETHER}`}
-              aria-label={SECTION_TITLES.interviewFocus}
-              data-pdf-block
-            >
-              <SectionTitle>{SECTION_TITLES.interviewFocus}</SectionTitle>
-              <NarrativeList
-                items={vm.interviewFocus}
-                loading={narrativeLoading}
-                label="Preparing interview focus areas"
-                empty={INTERVIEW_FOCUS_EMPTY}
-              />
+            <section className="mq-section mq-interview-focus" aria-label={SECTION_TITLES.interviewFocus}>
+              <SectionTitle badge={SECTION_BADGES.interviewFocus} className={KEEP_TOGETHER}>
+                {SECTION_TITLES.interviewFocus}
+              </SectionTitle>
+              {held('interview_focus_areas') ? (
+                <HeldSection />
+              ) : vm.interviewFocus.length > 0 ? (
+                <InterviewFocusCards items={vm.interviewFocus} />
+              ) : narrativeLoading ? (
+                <NarrativeSkeleton lines={4} label="Preparing interview focus areas" />
+              ) : (
+                <p className="mq-fallback">{INTERVIEW_FOCUS_EMPTY}</p>
+              )}
+              <p className={`mq-note mq-interview-note ${KEEP_TOGETHER}`}>{INTERVIEW_NOTE}</p>
             </section>
           )}
 
-          {showVerify && (
-            <section
-              className={`mq-block mq-verify ${KEEP_TOGETHER}`}
-              aria-label={SECTION_TITLES.verifySeparately}
-              data-pdf-block
-            >
-              <SectionTitle>{SECTION_TITLES.verifySeparately}</SectionTitle>
-              <NarrativeList items={vm.verifySeparately} loading={false} label="" />
-            </section>
-          )}
+          <DotListSection
+            title={SECTION_TITLES.supportSuggestions}
+            items={vm.supportSuggestions}
+            held={!essentials && held('support_suggestions')}
+            badgeKey="supportSuggestions"
+            className="mq-support"
+          />
+
+          <DotListSection
+            title={SECTION_TITLES.verifySeparately}
+            items={vm.verifySeparately}
+            held={held('verify_separately')}
+            className="mq-verify"
+          />
+
+          <DotListSection
+            title={SECTION_TITLES.reliabilityNotes}
+            items={vm.reliabilityNotes}
+            held={held('reliability_notes')}
+            badgeKey="reliabilityNotes"
+            className="mq-reliability"
+          />
 
           <section
             className={`mq-responsible-use ${KEEP_TOGETHER}`}

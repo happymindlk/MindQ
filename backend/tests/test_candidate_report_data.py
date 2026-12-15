@@ -17,6 +17,7 @@ from app.database import get_db
 from app.schemas.jd_evaluation import ReportNarrative
 from app.services import background
 from app.services.jd_scoring import MAX_CANDIDATE_SYNTHESIS_ATTEMPTS, CachedSynthesis
+from tests.v6_fixtures import interview_items
 
 DONE = datetime(2026, 10, 1, 9, 0, tzinfo=timezone.utc)
 
@@ -259,11 +260,7 @@ SYNTHESIS = ReportNarrative.model_validate(
             "May settle well with clear analytical ownership.",
             "May prefer steady collaboration over constant switching.",
         ],
-        "interview_focus_areas": [
-            "SQL trade-off reasoning.",
-            "Handling ambiguous requirements.",
-            "Working pace under change.",
-        ],
+        "interview_focus_areas": interview_items(4),
         "verify_separately": [],
         "support_suggestions": [],
         "reliability_notes": [],

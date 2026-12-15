@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.services.report_tier import ReportPlan
 from app.schemas.mindq_report import ReportStatus
 from app.schemas.package_builder import QuestionType
 from app.schemas.question_payload import (
@@ -136,6 +137,9 @@ class DraftPackageRequest(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     description: str = Field(default="", max_length=50_000)
     target_role: str | None = Field(default=None, max_length=255)
+    # Client plan (A = Essentials report, B / C = Full report). None keeps the
+    # stored plan on update and means Plan B on create.
+    report_plan: ReportPlan | None = None
     module_ids: list[UUID] = Field(default_factory=list)
     custom_questions: list[CustomQuestionIn] = Field(default_factory=list)
     module_question_overrides: dict[str, list[dict[str, Any]]] | None = None
@@ -174,6 +178,7 @@ class DraftPackageResponse(BaseModel):
     title: str
     description: str | None = None
     target_role: str | None = None
+    report_plan: ReportPlan = "B"
     status: Literal["draft", "published"]
     is_active: bool
     access_code: str | None = None
@@ -523,6 +528,7 @@ class CorporatePackageItem(BaseModel):
     id: UUID
     title: str
     target_role: str | None = None
+    report_plan: ReportPlan = "B"
     status: PackageDisplayStatus
     access_code: str
     invited_count: int = 0
@@ -595,6 +601,7 @@ class AdminPackageDetail(BaseModel):
     corporate_id: UUID
     title: str
     target_role: str | None = None
+    report_plan: ReportPlan = "B"
     status: Literal["draft", "published"]
     review_token: str | None = None
     description: str | None = None
@@ -615,6 +622,8 @@ class AdminPackageUpdateRequest(BaseModel):
     # Role Assessment Brief. None keeps the stored value so older clients cannot wipe it.
     description: str | None = Field(default=None, max_length=50_000)
     target_role: str | None = Field(default=None, max_length=255)
+    # None keeps the stored plan.
+    report_plan: ReportPlan | None = None
     corporate_id: UUID | None = None
     module_ids: list[UUID] = Field(default_factory=list)
     custom_questions: list[CustomQuestionIn] | None = None

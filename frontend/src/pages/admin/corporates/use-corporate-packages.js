@@ -18,6 +18,7 @@ export function corporatePackagesQueryKey(corporateId) {
  * @property {string} id
  * @property {string} title
  * @property {string | null} target_role
+ * @property {'A' | 'B' | 'C'} [report_plan]  Client plan: A = Essentials report, B / C = Full report
  * @property {'draft' | 'published' | 'archived'} status
  * @property {string} access_code
  * @property {number} invited_count

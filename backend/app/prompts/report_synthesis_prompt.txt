@@ -1,6 +1,6 @@
 ================================================================================
 MindQ Report Synthesis — Exact LLM Prompt Export (verbatim from source)
-PROMPT_VERSION = "mindq-report-v5"
+PROMPT_VERSION = "mindq-report-v6"
 ================================================================================
 
 SOURCE LOCATIONS
@@ -10,7 +10,8 @@ SOURCE LOCATIONS
    backend/app/prompts/boundaries.py  (UNTRUSTED_DATA_RULES)
    backend/app/prompts/jd_scoring.py  (JOB_DESCRIPTION_NOTE)
 
-2) User prompt assembler:
+2) User prompt assembler (adds "Report tier: essentials | full", set by code
+   from the package plan via backend/app/services/report_tier.py):
    backend/app/prompts/jd_scoring.py  (build_user_prompt)
 
 3) Output JSON schema (NOT embedded in the prompt text; constrained via
@@ -22,5 +23,5 @@ SOURCE LOCATIONS
    Score table for the user prompt:
    backend/app/services/report_synthesis.py  (prompt_assessments)
 
-See MindQ_Report_Prompt_v5.md for the canonical Section 2 / Section 3 text.
+See docs/MindQ_Report_Prompt_v6.md for the canonical Section 2 / Section 3 text.
 This file is a pointer; the live strings live in jd_scoring.py.

@@ -16,6 +16,7 @@ from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.report_tier import normalize_report_plan
 from app.models.assessment import Assessment
 from app.models.candidate import Candidate
 from app.models.candidate_evaluation import CandidateEvaluation
@@ -306,6 +307,7 @@ def _draft_response(
         title=package.title,
         description=package.description,
         target_role=package.target_role,
+        report_plan=normalize_report_plan(getattr(package, "report_plan", None)),
         status=package.status if package.status in ("draft", "published") else "draft",
         is_active=bool(package.is_active),
         access_code=access,
@@ -1148,6 +1150,7 @@ class ClientPackageService:
             corporate_id=package.corporate_id,
             title=package.title,
             target_role=package.target_role,
+            report_plan=normalize_report_plan(getattr(package, "report_plan", None)),
             status="published" if published else "draft",
             review_token=package.review_token,
             description=package.description,
@@ -1216,6 +1219,7 @@ class ClientPackageService:
             if body.description is not None
             else (package.description or ""),
             target_role=body.target_role,
+            report_plan=body.report_plan,
             module_ids=body.module_ids,
             custom_questions=custom_payload,
             module_question_overrides=body.module_question_overrides,
@@ -1348,6 +1352,7 @@ class ClientPackageService:
                 title=body.title,
                 description=body.description.strip() or None,
                 target_role=(body.target_role or "").strip() or None,
+                report_plan=normalize_report_plan(body.report_plan),
                 access_code=access_code,
                 status="draft",
                 is_active=False,
@@ -1362,6 +1367,8 @@ class ClientPackageService:
             package.title = body.title
             package.description = body.description.strip() or None
             package.target_role = (body.target_role or "").strip() or None
+            if body.report_plan is not None:
+                package.report_plan = normalize_report_plan(body.report_plan)
             if "open_time" in body.model_fields_set:
                 package.open_time = body.open_time
             if "close_time" in body.model_fields_set:
@@ -2050,9 +2057,8 @@ class ClientPackageService:
                 "key_takeaways": payload.get("key_takeaways") or [],
                 "executive_summary": payload.get("executive_summary"),
                 "strengths": payload.get("strengths") or [],
-                "areas_to_explore": payload.get("areas_to_explore")
-                or payload.get("risks_and_antipatterns")
-                or [],
+                "areas_to_explore": payload.get("areas_to_explore") or [],
+                "priority_coverage": payload.get("priority_coverage") or [],
                 "role_alignment": payload.get("role_alignment") or [],
                 "work_environment_notes": payload.get("work_environment_notes") or [],
                 "interview_focus_areas": payload.get("interview_focus_areas") or [],

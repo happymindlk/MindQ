@@ -32,6 +32,7 @@ from app.services.jd_scoring import (
     synthesis_cache_key,
 )
 from app.services.report_synthesis import ModuleOutcome
+from tests.v6_fixtures import coverage_for, interview_items
 
 
 class RateLimitError(Exception):
@@ -73,11 +74,7 @@ VALID_SYNTHESIS = {
         "May settle well in roles with clear analytical ownership.",
         "May prefer steady collaboration over constant switching.",
     ],
-    "interview_focus_areas": [
-        "How they approach ambiguous analytical trade-offs.",
-        "Comfort with shifting priorities.",
-        "How they use judgment under time pressure.",
-    ],
+    "interview_focus_areas": interview_items(4),
     "verify_separately": ["Required SQL experience"],
     "support_suggestions": ["Pair on first complex analytical delivery"],
     "reliability_notes": ["Open-ended evidence is thin for this package."],
@@ -96,6 +93,14 @@ VALID_SYNTHESIS = {
             "summary": "Strong quantitative reasoning for the role. Applies structured logic consistently.",
         }
     ],
+}
+VALID_SYNTHESIS["priority_coverage"] = coverage_for(
+    VALID_SYNTHESIS["role_alignment"], assessed=False
+)
+# Service tests use CogniCheck outcomes, so cap_analytical counts as assessed.
+VALID_SYNTHESIS_ASSESSED = {
+    **VALID_SYNTHESIS,
+    "priority_coverage": coverage_for(VALID_SYNTHESIS["role_alignment"], assessed=True),
 }
 
 
@@ -258,18 +263,25 @@ def test_banned_language_retries_then_manual_review_flag():
         )
     assert calls["n"] == 3
     assert BANNED_LANGUAGE_ERROR in str(info.value)
-    assert info.value.narrative.executive_summary == (
-        "This summary is being prepared by the MindQ team"
-    )
+    # v6 section 9.2: the affected section is held, the rest is kept.
+    assert info.value.narrative.held_sections == ["areas_to_explore"]
+    assert info.value.narrative.executive_summary == VALID_SYNTHESIS["executive_summary"]
 
 
 def test_cache_key_includes_prompt_version(monkeypatch):
     outcomes = _outcomes()
-    key_v5 = synthesis_cache_key("Role brief", outcomes)
-    monkeypatch.setattr("app.services.jd_scoring.PROMPT_VERSION", "mindq-report-v6-test")
     key_v6 = synthesis_cache_key("Role brief", outcomes)
-    assert key_v5 != key_v6
-    assert PROMPT_VERSION == "mindq-report-v5.1"
+    monkeypatch.setattr("app.services.jd_scoring.PROMPT_VERSION", "mindq-report-v7-test")
+    key_next = synthesis_cache_key("Role brief", outcomes)
+    assert key_v6 != key_next
+    assert PROMPT_VERSION == "mindq-report-v6"
+
+
+def test_cache_key_includes_report_tier():
+    outcomes = _outcomes()
+    essentials = synthesis_cache_key("Role brief", outcomes, "essentials")
+    full = synthesis_cache_key("Role brief", outcomes, "full")
+    assert essentials != full
 
 
 class FakeSession:
@@ -412,7 +424,7 @@ async def test_successful_generation_persists_token_cost_usage(monkeypatch):
 async def test_hard_list_persists_held_for_review_with_placeholder_summary(monkeypatch):
     session = _patch_write_session(monkeypatch, FakeSession())
     banned = {
-        **VALID_SYNTHESIS,
+        **VALID_SYNTHESIS_ASSESSED,
         "areas_to_explore": [
             "This is a red flag for shifting priorities.",
             "May prefer clearer guidance when priorities shift.",
@@ -428,13 +440,12 @@ async def test_hard_list_persists_held_for_review_with_placeholder_summary(monke
     )
     assert status == "held_for_review"
     assert evaluation is not None
-    assert evaluation.executive_summary == (
-        "This summary is being prepared by the MindQ team"
-    )
+    # The held section is recorded; the stored text stays for MindQ review.
+    assert evaluation.held_sections == ["areas_to_explore"]
     assert evaluation.strengths == VALID_SYNTHESIS["strengths"]
     row = session.added[0]
     assert row.status == EVAL_STATUS_HELD
-    assert row.payload["executive_summary"] == (
-        "This summary is being prepared by the MindQ team"
-    )
+    assert row.payload["held_sections"] == ["areas_to_explore"]
+    # Client payloads never carry a held section's text.
+    assert evaluation.without_held_sections().areas_to_explore == []
     assert BANNED_LANGUAGE_ERROR in (row.last_error or "")

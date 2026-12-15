@@ -8,7 +8,28 @@ from urllib.parse import urlparse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from app.config import settings
-from app.services.report_view import build_report_view
+from app.services.report_view import (
+    COVERAGE_NOTE,
+    FIT_DISCLAIMER,
+    FOOTER_NOTICE,
+    HELD_SECTION_TEXT,
+    INTERVIEW_NOTE,
+    LABEL_NOTE,
+    RESPONSIBLE_USE_STATEMENT,
+    SECTION_BADGES,
+    build_report_view,
+)
+
+# v6 section 6 fixed blocks, printed verbatim by the template.
+REPORT_COPY: dict[str, str] = {
+    "footer_notice": FOOTER_NOTICE,
+    "fit_disclaimer": FIT_DISCLAIMER,
+    "responsible_use": RESPONSIBLE_USE_STATEMENT,
+    "label_note": LABEL_NOTE,
+    "interview_note": INTERVIEW_NOTE,
+    "coverage_note": COVERAGE_NOTE,
+    "held_section": HELD_SECTION_TEXT,
+}
 
 logger = logging.getLogger(__name__)
 
@@ -186,6 +207,8 @@ class ReportService:
         return template.render(
             report=report,
             view=build_report_view(report),
+            copy=REPORT_COPY,
+            badges=SECTION_BADGES,
             category_averages=[],
             corporate_logo_url=corporate_logo_url,
             # When a logo wordmark is present, skip the text name so PDFs do not
