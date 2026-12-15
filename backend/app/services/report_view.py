@@ -9,6 +9,26 @@ PSYCHOMETRIC_CATEGORIES: frozenset[str] = frozenset({"Cognitive", "Personality",
 _SINGLE_METRIC_MODULES: tuple[str, ...] = ("personal initiative", "cognicheck")
 _FILLER_WORDS = re.compile(r"\b(scale|test|assessment|inventory|questionnaire)\b")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
+# A bare number (or percentage) is never printed beside a result bar.
+_NUMERIC_ONLY = re.compile(r"^-?\d+(?:\.\d+)?\s*%?$")
+
+ALIGNMENT_DISPLAY: dict[str, str] = {
+    "results_strongly_align": "Results strongly align",
+    "results_partly_align": "Results partly align",
+    "results_show_less_alignment": "Results show less alignment",
+    "not_assessed": "Not assessed",
+}
+IMPORTANCE_DISPLAY: dict[str, str] = {
+    "critical": "Critical",
+    "important": "Important",
+    "helpful": "Helpful",
+}
+CONFIDENCE_DISPLAY: dict[str, str] = {
+    "high": "High confidence",
+    "moderate": "Moderate confidence",
+    "low": "Low confidence",
+}
+_IMPORTANCE_RANK: dict[str, int] = {"critical": 0, "important": 1, "helpful": 2}
 
 
 def as_number(value: Any) -> float | None:
@@ -115,15 +135,19 @@ def visible_subscales(assessment_name: str, subscales: list[dict[str, Any]]) -> 
 
 
 def _format_row_value(row: dict[str, Any]) -> str:
+    """Band text beside a result bar, never a percentage (mirrors React ``formatRowValue``).
+
+    A descriptive display value (a count such as ``2 of 3`` or an
+    interpersonal style name) precedes the band; a bare number is dropped.
+    """
+    parts: list[str] = []
     display = row.get("display_score")
+    if display and not _NUMERIC_ONLY.match(str(display).strip()):
+        parts.append(str(display))
     band = row.get("band")
-    if display:
-        return f"{display} · {band}" if band else str(display)
-    score = row.get("score")
-    if score is not None:
-        pct = format_score(score)
-        return f"{pct} · {band}" if band else pct
-    return str(band or "")
+    if band:
+        parts.append(str(band))
+    return " · ".join(parts)
 
 
 def _withheld_status_label(item: dict[str, Any], timed_out: bool) -> str:
@@ -275,12 +299,7 @@ def _to_breakdown_rows(raw: Any) -> list[dict[str, Any]]:
                     {
                         **facet,
                         "bar_width": bar_width(facet.get("position_pct")),
-                        "value_label": (
-                            f"{format_score(facet['position_pct'])}"
-                            f"{f' · {facet['band']}' if facet.get('band') else ''}"
-                            if facet.get("position_pct") is not None
-                            else (facet.get("band") or "")
-                        ),
+                        "value_label": facet.get("band") or "",
                     }
                     for facet in subscales
                 ],
@@ -331,6 +350,45 @@ def _as_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
     return [str(item).strip() for item in value if str(item or "").strip()]
+
+
+def _role_alignment(raw: Any) -> list[dict[str, Any]]:
+    """Role-alignment rows, Critical first, with code-printed display labels.
+
+    Args:
+        raw: ``role_alignment`` from the report payload.
+
+    Returns:
+        Rows with ``label``, ``importance_label``, ``alignment`` (CSS key),
+        ``alignment_label``, ``confidence_label`` and ``evidence``.
+    """
+    if not isinstance(raw, list):
+        return []
+    rows: list[tuple[int, int, dict[str, Any]]] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("capability_label") or "").strip()
+        alignment = str(item.get("alignment") or "").strip()
+        if not label or alignment not in ALIGNMENT_DISPLAY:
+            continue
+        importance = str(item.get("importance") or "").strip().lower()
+        confidence = str(item.get("confidence") or "").strip().lower()
+        rows.append(
+            (
+                _IMPORTANCE_RANK.get(importance, 3),
+                index,
+                {
+                    "label": label,
+                    "importance_label": IMPORTANCE_DISPLAY.get(importance, ""),
+                    "alignment": alignment,
+                    "alignment_label": ALIGNMENT_DISPLAY[alignment],
+                    "confidence_label": CONFIDENCE_DISPLAY.get(confidence, ""),
+                    "evidence": str(item.get("evidence") or "").strip(),
+                },
+            )
+        )
+    return [row for _, _, row in sorted(rows, key=lambda r: (r[0], r[1]))]
 
 
 def build_report_view(report: dict[str, Any]) -> dict[str, Any]:
@@ -398,7 +456,12 @@ def build_report_view(report: dict[str, Any]) -> dict[str, Any]:
         "incomplete": incomplete,
         "scores_withheld": scores_withheld,
         "show_completion_ratio": partial and total_assessments > 0,
+        "headline": str(report.get("headline") or "").strip() or None,
+        "takeaways": _as_list(report.get("key_takeaways"))[:3],
         "summary": summary,
+        "role_alignment": _role_alignment(report.get("role_alignment")),
+        "interview_focus": _as_list(report.get("interview_focus_areas")),
+        "verify_separately": _as_list(report.get("verify_separately")),
         "synthesis_status": str(report.get("synthesis_status") or "pending"),
         "strengths": _as_list(report.get("strengths")),
         "risks": _as_list(
