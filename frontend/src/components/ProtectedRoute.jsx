@@ -36,9 +36,13 @@ export default function ProtectedRoute({ children }) {
     );
   }
 
-  // Only block the tree on the cold boot (no session yet). Background auth
-  // events must not unmount child routes — that wipes drawers / form state.
-  if (loading && !session) {
+  // Wait for auth hydration before any redirect. On a hard refresh the session
+  // is restored before the hr_users role lookup finishes, so `isOps` is briefly
+  // false and judging it then bounced valid admins to /client/login. Once an
+  // ops tree is mounted, background auth events (loading flips) must not
+  // unmount it — that wipes drawers / form state — so only gate when the
+  // verdict would be a redirect.
+  if (loading && (!session || !isOps)) {
     return <PageLoader />;
   }
 
