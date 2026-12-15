@@ -400,18 +400,54 @@ def test_report_data_does_not_requeue_while_job_inflight(
     assert synthesis_stub["refreshed"] == []
 
 
-def test_report_data_polling_within_cooldown_reports_failed(
+def test_report_data_polling_inside_lock_window_keeps_generating_without_requeue(
     app, corp_id, candidate_id, synthesis_stub
 ):
-    """A refresh that ran and still left no narrative must stop the poll loop."""
+    """Polls never surface a terminal failure; the in-flight lock dedupes re-queues."""
     synthesis_stub["result"] = CachedSynthesis(None, "stale", needs_refresh=True)
     first, _gm = _full_fixture(candidate_id, corp_id)
     second, _gm = _full_fixture(candidate_id, corp_id)
     first_body = _client(app, first).get(f"/api/v1/candidates/{candidate_id}/report-data").json()
     second_body = _client(app, second).get(f"/api/v1/candidates/{candidate_id}/report-data").json()
     assert first_body["synthesis_status"] == "generating"
-    assert second_body["synthesis_status"] == "failed"
+    assert second_body["synthesis_status"] == "generating"
     assert synthesis_stub["refreshed"] == [candidate_id]
+
+
+@pytest.mark.asyncio
+async def test_resolve_failed_synthesis_clears_stale_flag_and_requeues(monkeypatch):
+    """A failed row from an earlier run self-heals on open instead of sticking."""
+    queued: list = []
+
+    async def _enqueue(cid):
+        queued.append(cid)
+
+    monkeypatch.setattr(candidate_reports, "enqueue_refresh_report_synthesis", _enqueue)
+    cid = uuid4()
+    status = await candidate_reports._resolve_synthesis_status(
+        cid,
+        CachedSynthesis(None, "failed", needs_refresh=True),
+        missing_open_evals=False,
+        queue_refresh=True,
+        synthesis_attempts=1,
+    )
+    assert status == "generating"
+    assert queued == [cid]
+
+
+@pytest.mark.asyncio
+async def test_resolve_reports_failed_only_once_auto_retries_are_spent(monkeypatch):
+    enqueue = AsyncMock()
+    monkeypatch.setattr(candidate_reports, "enqueue_refresh_report_synthesis", enqueue)
+    status = await candidate_reports._resolve_synthesis_status(
+        uuid4(),
+        CachedSynthesis(None, "failed", needs_refresh=True),
+        missing_open_evals=False,
+        queue_refresh=True,
+        synthesis_attempts=3,
+    )
+    assert status == "failed"
+    enqueue.assert_not_awaited()
 
 
 @pytest.mark.asyncio

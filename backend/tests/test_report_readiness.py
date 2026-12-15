@@ -19,8 +19,12 @@ from app.services import report_readiness
 from app.services.report_readiness import (
     REPORT_STALL_AFTER,
     ReadinessInput,
+    SYNTHESIS_LOCK_TTL_SECONDS,
     ReportRetryError,
+    claim_synthesis_lock,
+    dashboard_report_state,
     dashboard_report_status,
+    heal_report_synthesis,
     load_dashboard_report_statuses,
     load_report_retry_marks,
     mark_report_retry,
@@ -78,8 +82,26 @@ def test_missing_synthesis_shortly_after_completion_is_generating():
     assert _status() == "generating"
 
 
-def test_fresh_failed_synthesis_is_failed():
-    assert _status(eval_status="failed", eval_generated_at=NOW) == "failed"
+def _state(**overrides):
+    kwargs = dict(
+        report_available=True,
+        has_job_description=True,
+        eval_status=None,
+        eval_generated_at=None,
+        last_completed_at=NOW - timedelta(minutes=1),
+        synthesis_capped=False,
+        now=NOW,
+    )
+    kwargs.update(overrides)
+    return dashboard_report_state(**kwargs)
+
+
+def test_fresh_failed_synthesis_heals_instead_of_failing():
+    assert _state(eval_status="failed", eval_generated_at=NOW) == ("generating", True)
+
+
+def test_generating_row_shortly_after_completion_needs_no_heal():
+    assert _state() == ("generating", False)
 
 
 def test_retry_after_failure_shows_generating_until_new_result():
@@ -93,30 +115,33 @@ def test_retry_after_failure_shows_generating_until_new_result():
     )
 
 
-def test_capped_synthesis_is_failed():
-    assert _status(synthesis_capped=True) == "failed"
+def test_capped_synthesis_is_the_only_failed_state():
+    assert _state(synthesis_capped=True) == ("failed", False)
+    assert _state(
+        synthesis_capped=True, eval_status="failed", eval_generated_at=NOW
+    ) == ("failed", False)
 
 
-def test_stalled_synthesis_becomes_failed():
+def test_stalled_synthesis_heals_and_stays_generating():
     stale = NOW - REPORT_STALL_AFTER - timedelta(seconds=1)
-    assert _status(last_completed_at=stale) == "failed"
+    assert _state(last_completed_at=stale) == ("generating", True)
 
 
 def test_retry_restarts_the_stall_clock():
     stale = NOW - REPORT_STALL_AFTER - timedelta(minutes=5)
-    assert _status(last_completed_at=stale, retry_requested_at=NOW - timedelta(minutes=1)) == "generating"
+    assert _state(
+        last_completed_at=stale, retry_requested_at=NOW - timedelta(minutes=1)
+    ) == ("generating", False)
 
 
 def test_incomplete_report_stall_counts_from_the_deadline():
     long_ago = NOW - timedelta(days=3)
-    assert (
-        _status(last_completed_at=long_ago, close_time=NOW - timedelta(minutes=2))
-        == "generating"
-    )
-    assert (
-        _status(last_completed_at=long_ago, close_time=NOW - timedelta(hours=1))
-        == "failed"
-    )
+    assert _state(
+        last_completed_at=long_ago, close_time=NOW - timedelta(minutes=2)
+    ) == ("generating", False)
+    assert _state(
+        last_completed_at=long_ago, close_time=NOW - timedelta(hours=1)
+    ) == ("generating", True)
 
 
 # --- retry markers ----------------------------------------------------------------
@@ -148,7 +173,80 @@ async def test_retry_marks_use_redis_when_available(monkeypatch):
     assert marks[cid].timestamp() == 1_700_000_000.0
 
 
+# --- in-flight lock / self-healing --------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_synthesis_lock_memory_fallback_blocks_duplicates_until_ttl():
+    cid = uuid4()
+    assert await claim_synthesis_lock(cid, now=100.0) is True
+    assert await claim_synthesis_lock(cid, now=100.0 + SYNTHESIS_LOCK_TTL_SECONDS - 1) is False
+    assert await claim_synthesis_lock(cid, now=100.0 + SYNTHESIS_LOCK_TTL_SECONDS) is True
+
+
+@pytest.mark.asyncio
+async def test_synthesis_lock_uses_redis_set_nx_with_45s_ttl(monkeypatch):
+    cid = uuid4()
+    pool = MagicMock()
+    pool.set = AsyncMock(side_effect=[True, None])
+    monkeypatch.setattr(report_readiness, "get_arq_pool", lambda: pool)
+    assert await claim_synthesis_lock(cid) is True
+    assert await claim_synthesis_lock(cid) is False
+    kwargs = pool.set.await_args.kwargs
+    assert kwargs == {"ex": 45, "nx": True}
+
+
+@pytest.mark.asyncio
+async def test_synthesis_lock_refused_while_job_runs_in_process(monkeypatch):
+    monkeypatch.setattr("app.services.background.is_ai_job_inflight", lambda _cid: True)
+    assert await claim_synthesis_lock(uuid4()) is False
+
+
+@pytest.mark.asyncio
+async def test_heal_queues_once_per_lock_window_and_marks_retry():
+    cid = uuid4()
+    enqueue = AsyncMock()
+    assert await heal_report_synthesis(cid, enqueue) is True
+    assert await heal_report_synthesis(cid, enqueue) is False
+    enqueue.assert_awaited_once_with(cid)
+    assert cid in await load_report_retry_marks([cid])
+
+
+@pytest.mark.asyncio
+async def test_heal_never_raises_when_enqueue_fails():
+    enqueue = AsyncMock(side_effect=RuntimeError("redis down"))
+    assert await heal_report_synthesis(uuid4(), enqueue) is False
+
+
 # --- batched loader ---------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_loader_heals_failed_rows_and_reports_generating(monkeypatch):
+    pkg = SimpleNamespace(description="", target_role="Analyst", title="Suite", close_time=None)
+    failed_c = SimpleNamespace(id=uuid4(), synthesis_attempt_count=1)
+    capped_c = SimpleNamespace(id=uuid4(), synthesis_attempt_count=99)
+    session = AsyncMock()
+    session.execute = AsyncMock(
+        return_value=_rows([(failed_c.id, "failed", NOW), (capped_c.id, "failed", NOW)])
+    )
+    healed: list = []
+
+    async def _heal(cid, *_a, **_k):
+        healed.append(cid)
+        return True
+
+    monkeypatch.setattr(report_readiness, "heal_report_synthesis", _heal)
+
+    out = await load_dashboard_report_statuses(
+        session,
+        [ReadinessInput(failed_c, pkg, True), ReadinessInput(capped_c, pkg, True)],
+        last_completed={failed_c.id: NOW - timedelta(minutes=1), capped_c.id: NOW - timedelta(minutes=1)},
+        now=NOW,
+    )
+
+    assert out == {failed_c.id: "generating", capped_c.id: "failed"}
+    assert healed == [failed_c.id]
 
 
 def _rows(rows):
@@ -202,17 +300,15 @@ def _count_session(count: int) -> AsyncMock:
 
 
 @pytest.mark.asyncio
-async def test_retry_queues_once_and_dedupes_inside_cooldown(monkeypatch):
-    claims = iter([True, False])
+async def test_retry_queues_once_and_dedupes_inside_lock_window(monkeypatch):
     enqueue = AsyncMock()
-    monkeypatch.setattr("app.services.background.claim_report_refresh", lambda _cid: next(claims))
     monkeypatch.setattr("app.jobs.enqueue.enqueue_refresh_report_synthesis", enqueue)
     candidate = SimpleNamespace(id=uuid4(), synthesis_attempt_count=1)
 
     assert await request_report_retry(_count_session(2), candidate) == "generating"
     assert await request_report_retry(_count_session(2), candidate) == "generating"
 
-    enqueue.assert_awaited_once_with(candidate.id)
+    enqueue.assert_awaited_once_with(candidate.id, await_inline=False)
     assert candidate.id in await load_report_retry_marks([candidate.id])
 
 

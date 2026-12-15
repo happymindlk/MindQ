@@ -19,6 +19,16 @@ def _arq_pool_isolated():
     set_arq_pool_for_tests(None)
 
 
+@pytest.fixture(autouse=True)
+def _report_heal_state_isolated():
+    """Synthesis locks / retry markers live in process memory without Redis."""
+    from app.services.report_readiness import reset_report_retry_marks
+
+    reset_report_retry_marks()
+    yield
+    reset_report_retry_marks()
+
+
 @pytest_asyncio.fixture
 async def async_client():
     transport = ASGITransport(app=app)

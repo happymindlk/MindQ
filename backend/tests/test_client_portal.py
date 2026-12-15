@@ -431,8 +431,19 @@ def _module_rows(cand_id, pkg_id, close_time, modules, progress, answered):
 
 
 @pytest.mark.asyncio
-async def test_get_client_dashboard_incomplete_after_deadline_has_report_and_modules():
+async def test_get_client_dashboard_incomplete_after_deadline_has_report_and_modules(
+    monkeypatch,
+):
     """5/7 after the deadline: Incomplete, report downloadable, per-module counts."""
+    from app.services import report_readiness
+
+    healed: list = []
+
+    async def _heal(cid, *_a, **_k):
+        healed.append(cid)
+        return True
+
+    monkeypatch.setattr(report_readiness, "heal_report_synthesis", _heal)
     corp_id, pkg_id, cand_id = uuid4(), uuid4(), uuid4()
     deadline = datetime.now(timezone.utc) - timedelta(hours=2)
     start = deadline - timedelta(days=1)
@@ -478,8 +489,10 @@ async def test_get_client_dashboard_incomplete_after_deadline_has_report_and_mod
     assert row.status == "incomplete"
     assert (row.completed_assessments, row.total_assessments) == (5, 7)
     assert row.report_available is True
-    # Deadline passed 2h ago and no synthesis landed: stalled → failed (Retry).
-    assert row.report_status == "failed"
+    # Deadline passed 2h ago and no synthesis landed: stalled, so synthesis is
+    # re-queued automatically and the row keeps reading "generating".
+    assert row.report_status == "generating"
+    assert healed == [cand_id]
     assert row.report_path == f"/client/candidates/{cand_id}"
     assert pkg.total_completed == 0 and pkg.total_incomplete == 1
     statuses = [m.status for m in row.assessments]

@@ -14,10 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import HRUserContext, get_current_hr_user, is_ops_role
 from app.database import get_db
 from app.jobs.enqueue import enqueue_refresh_report_synthesis
-from app.exceptions import SynthesisCapExceeded
 from app.models.assessment import Assessment
 from app.models.candidate import Candidate
-from app.models.candidate_evaluation import CandidateEvaluation
 from app.models.candidate_progress import CandidateProgress
 from app.models.candidate_report import CandidateReport
 from app.models.candidate_response import CandidateResponse
@@ -32,17 +30,17 @@ from app.schemas.mindq_report import (
     SynthesisStatus,
     role_alignment_for_report,
 )
-from app.services.report_readiness import ReportRetryError, request_report_retry
-from app.security import enforce_user_rate_limit, report_view_limiter
-from app.services.background import (
-    claim_report_refresh,
-    is_ai_job_inflight,
+from app.services.report_readiness import (
+    ReportRetryError,
+    heal_report_synthesis,
+    request_report_retry,
 )
+from app.security import enforce_user_rate_limit, report_view_limiter
+from app.services.background import is_ai_job_inflight
 from app.services.client_package import PSYCHOMETRIC, TECHNICAL, _strip_answer_keys
 from app.services.jd_scoring import (
     CachedSynthesis,
     JdScoringService,
-    evaluation_is_readable,
     synthesis_cap_reached,
 )
 from app.services.package_completion import package_deadline_passed
@@ -331,25 +329,8 @@ async def get_candidate_report_data(
     if not is_ops_role(hr.role) and candidate.corporate_id != hr.corporate_id:
         raise HTTPException(status_code=403, detail="Forbidden")
 
-    if synthesis_cap_reached(getattr(candidate, "synthesis_attempt_count", 0)):
-        # Cap blocks further paid Gemini runs; surface a clear 429 so clients
-        # stop polling / retrying synthesis for this candidate.
-        eval_row = (
-            await db.execute(
-                select(CandidateEvaluation).where(
-                    CandidateEvaluation.candidate_id == candidate.id
-                )
-            )
-        ).scalars().first()
-        if not evaluation_is_readable(eval_row):
-            raise HTTPException(
-                status_code=429,
-                detail={
-                    "code": "SYNTHESIS_CAP",
-                    "message": SynthesisCapExceeded.detail,
-                },
-            )
-
+    # A spent synthesis budget never locks HR out: the quantitative report is
+    # served with ``synthesis_status="failed"`` and empty narrative sections.
     report = await build_technical_report_data(
         db,
         candidate,
@@ -501,41 +482,41 @@ async def _resolve_synthesis_status(
         synthesis_attempts: Lifetime Gemini synthesis runs for this candidate.
 
     Returns:
-        ``ok``/``skipped``/``held_for_review`` from the cache, ``generating``
-        while a job is running or was just queued, ``pending`` when a warmer
-        sees a missing/stale cache without queueing work, otherwise ``failed``.
+        ``ok``/``skipped``/``held_for_review`` from the cache; ``generating``
+        whenever the narrative is missing, stale or failed and the automatic
+        retry budget is not spent (a run is in flight, was just queued, or is
+        queued by this call); ``pending`` when a warmer sees a missing/stale
+        cache without queueing work; ``failed`` only once the budget is spent.
     """
-    # Failed and missing rows are re-queued on open even when an older caller
-    # left needs_refresh false. claim_report_refresh still stops poll storms.
     capped = synthesis_cap_reached(synthesis_attempts)
-    wants_refresh = (
-        not capped
-        and (
-            cached.needs_refresh
-            or missing_open_evals
-            or cached.state in ("failed", "missing")
-        )
-    )
     if cached.state in ("ok", "skipped", "held_for_review"):
         if (
             cached.state != "held_for_review"
             and queue_refresh
             and missing_open_evals
             and not capped
-            and claim_report_refresh(candidate_id)
         ):
-            await enqueue_refresh_report_synthesis(candidate_id)
+            await _heal(candidate_id)
         return cached.state
+    if capped:
+        # Bounded automatic retries are exhausted; scores are still served.
+        return "failed"
     if is_ai_job_inflight(candidate_id):
         return "generating"
-    if queue_refresh and wants_refresh and claim_report_refresh(candidate_id):
-        await enqueue_refresh_report_synthesis(candidate_id)
-        return "generating"
-    # PDF warmers (queue_refresh=False) must not stamp missing/stale as failed —
-    # that sticks the snapshot and blocks reopen retries after cooldown.
-    if not queue_refresh and cached.state in ("missing", "stale"):
-        return "pending"
-    return "failed"
+    if not queue_refresh:
+        # PDF warmers must not stamp missing/stale as failed: that sticks the
+        # snapshot and blocks the reopen that heals it.
+        return "pending" if cached.state in ("missing", "stale") else "failed"
+    # Self-healing: every open / poll of a report without insights resumes
+    # generation. A stale ``failed`` row from an earlier run never sticks; the
+    # in-flight lock keeps polls and parallel viewers from queueing duplicates.
+    await _heal(candidate_id)
+    return "generating"
+
+
+async def _heal(candidate_id: UUID) -> bool:
+    """Re-queue synthesis through the in-flight lock (module-level enqueue)."""
+    return await heal_report_synthesis(candidate_id, enqueue_refresh_report_synthesis)
 
 
 async def build_technical_report_data(
@@ -661,8 +642,8 @@ async def assemble_technical_report_data(
                 getattr(candidate, "synthesis_attempt_count", 0) or 0
             ),
         )
-    elif queue_refresh and missing_open_evals and claim_report_refresh(candidate.id):
-        await enqueue_refresh_report_synthesis(candidate.id)
+    elif queue_refresh and missing_open_evals:
+        await _heal(candidate.id)
 
     released = bool(synthesis and scores_released)
     summaries = performance_summaries(candidate.full_name, outcomes, synthesis)
