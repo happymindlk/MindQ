@@ -12,10 +12,9 @@ import { formatPackageLabel } from '../../lib/format-package-label';
  *   open: boolean,
  *   onToggle: (id: string) => void,
  *   companyName: string,
- *   onReportRetried?: () => void,
  * }} props
  */
-function PackageAccordion({ pkg, open, onToggle, companyName, onReportRetried }) {
+function PackageAccordion({ pkg, open, onToggle, companyName }) {
   const ratio = pkg.total_invited ? pkg.total_completed / pkg.total_invited : 0;
   const panelId = `package-panel-${pkg.id}`;
 
@@ -76,7 +75,7 @@ function PackageAccordion({ pkg, open, onToggle, companyName, onReportRetried })
                 candidates={pkg.candidates}
               />
             </div>
-            <CandidateTable candidates={pkg.candidates} onReportRetried={onReportRetried} />
+            <CandidateTable candidates={pkg.candidates} />
           </div>
         </div>
       </div>

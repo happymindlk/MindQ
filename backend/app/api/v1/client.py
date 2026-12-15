@@ -243,9 +243,10 @@ async def client_report_retry(
     client: ClientUserContext = Depends(get_current_client_user),
     db: AsyncSession = Depends(get_db),
 ) -> ReportRetryResponse:
-    """Re-queue AI synthesis for a failed or stalled report, tenant-scoped.
+    """Re-queue synthesis for a failed or stalled report, tenant-scoped.
 
-    Idempotent inside the refresh cooldown; never starts duplicate runs.
+    Reports heal on their own; this stays for API clients. Idempotent inside
+    the in-flight lock; never starts duplicate runs.
 
     Args:
         candidate_id: Candidate belonging to the caller's tenant.

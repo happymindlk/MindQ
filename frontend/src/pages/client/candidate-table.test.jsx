@@ -1,18 +1,16 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import CandidateTable from './candidate-table';
+import { REPORT_GENERATING_UNLOCK_MS } from './report-action';
 
 const navigate = vi.fn();
 vi.mock('react-router-dom', async (importOriginal) => ({
   ...(await importOriginal()),
   useNavigate: () => navigate,
 }));
-
-const retryReport = vi.hoisted(() => vi.fn());
-vi.mock('../../lib/clientApi', () => ({ clientApi: { retryReport } }));
 
 const modules = [
   ...Array.from({ length: 4 }, (_, i) => ({
@@ -132,33 +130,33 @@ describe('CandidateTable View Report readiness', () => {
     expect(navigate).toHaveBeenCalledWith('/client/candidates/cand-1');
   });
 
-  it('keeps View Report disabled on failure and offers Retry', async () => {
+  it('never locks a failed report: View Report opens the score report, with no Retry', async () => {
     const user = userEvent.setup();
-    const onRetried = vi.fn();
-    retryReport.mockResolvedValueOnce({ report_status: 'generating' });
-    render(
-      <MemoryRouter>
-        <CandidateTable candidates={[{ ...ready, report_status: 'failed' }]} onReportRetried={onRetried} />
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole('button', { name: /view report/i })).toBeDisabled();
-
-    await user.click(screen.getByRole('button', { name: /retry/i }));
-
-    expect(retryReport).toHaveBeenCalledWith('cand-1');
-    expect(onRetried).toHaveBeenCalledTimes(1);
-    expect(await screen.findByRole('button', { name: /generating/i })).toBeDisabled();
+    navigate.mockClear();
+    renderTable([{ ...ready, report_status: 'failed' }]);
+    const view = screen.getByRole('button', { name: /view report/i });
+    expect(view).toBeEnabled();
+    expect(view).toHaveClass('bg-primary');
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/contact support/i)).not.toBeInTheDocument();
+    await user.click(view);
+    expect(navigate).toHaveBeenCalledWith('/client/candidates/cand-1');
   });
 
-  it('shows a contact-support note when Retry hits the synthesis cap', async () => {
-    const user = userEvent.setup();
-    retryReport.mockRejectedValueOnce(Object.assign(new Error('cap'), { code: 'SYNTHESIS_CAP' }));
-    renderTable([{ ...ready, report_status: 'failed' }]);
-
-    await user.click(screen.getByRole('button', { name: /retry/i }));
-
-    expect(await screen.findByText(/contact support/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+  it('unlocks View Report after a reasonable wait while insights are still generating', () => {
+    vi.useFakeTimers();
+    try {
+      renderTable([{ ...ready, report_status: 'generating' }]);
+      expect(screen.getByRole('button', { name: /generating/i })).toBeDisabled();
+      act(() => {
+        vi.advanceTimersByTime(REPORT_GENERATING_UNLOCK_MS);
+      });
+      const view = screen.getByRole('button', { name: /view report/i });
+      expect(view).toBeEnabled();
+      expect(view).toHaveClass('bg-primary');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders a fully answered time-up module as Completed in details', async () => {

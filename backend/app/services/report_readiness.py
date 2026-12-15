@@ -5,16 +5,21 @@ The report page derives ``report_status`` from the live synthesis cache
 they use a cheap batched approximation instead of recomputing synthesis cache
 keys per row:
 
-* ``ready``: the stored AI synthesis (``candidate_evaluations``) is readable and
+* ``ready``: the stored synthesis (``candidate_evaluations``) is readable and
   newer than the candidate's last finalized module (or the package has no role
   brief, so no synthesis is due).
-* ``failed``: synthesis failed, the per-candidate cap is spent, or nothing has
-  landed within ``REPORT_STALL_AFTER`` of the work becoming due (lost job,
-  dead worker). HR gets a Retry action instead of an endless spinner.
+* ``failed``: only once the per-candidate synthesis budget is spent (the
+  bounded automatic retries are exhausted). The quantitative report still
+  opens; only the narrative sections stay empty.
 * ``generating``: otherwise.
 
-A Retry restarts the stall clock via a short-lived marker (ARQ Redis when
-available, else process memory).
+Self-healing: a failed run, or nothing landing within ``REPORT_STALL_AFTER`` of
+the work becoming due (lost job, dead worker), is never surfaced as a terminal
+state that needs a person to press Retry. The dashboard and the report view
+re-queue synthesis themselves (``heal_report_synthesis``), guarded by a short
+in-flight lock (``SYNTHESIS_LOCK_TTL_SECONDS``) so concurrent viewers, polls and
+API processes never queue duplicate runs. Each re-queue restarts the stall
+clock via a short-lived marker (ARQ Redis when available, else process memory).
 """
 from __future__ import annotations
 
@@ -22,7 +27,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Iterable, Mapping
+from typing import Any, Awaitable, Callable, Iterable, Mapping
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -37,13 +42,18 @@ from app.services.jd_scoring import resolve_job_description, synthesis_cap_reach
 
 logger = logging.getLogger(__name__)
 
-# No synthesis this long after it became due → surface ``failed`` + Retry.
+# No synthesis this long after it became due → re-queue it automatically.
 REPORT_STALL_AFTER = timedelta(minutes=10)
-# Retry markers outlive one stall window so a retried row shows generating.
+# Retry markers outlive one stall window so a re-queued row shows generating.
 REPORT_RETRY_MARK_TTL_SECONDS = int(REPORT_STALL_AFTER.total_seconds()) + 60
+# In-flight lock: one automatic re-queue per candidate per window, shared by
+# every API process through Redis. The lifetime synthesis cap
+# (``MAX_CANDIDATE_SYNTHESIS_ATTEMPTS``) bounds how many runs this can start.
+SYNTHESIS_LOCK_TTL_SECONDS = 45
 
 _READY_EVAL_STATUSES = frozenset({"ok", "held_for_review"})
 _local_retry_marks: dict[UUID, float] = {}
+_local_synthesis_locks: dict[UUID, float] = {}
 
 
 def _aware(value: datetime | None) -> datetime | None:
@@ -52,7 +62,7 @@ def _aware(value: datetime | None) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def dashboard_report_status(
+def dashboard_report_state(
     *,
     report_available: bool,
     has_job_description: bool,
@@ -63,8 +73,8 @@ def dashboard_report_status(
     retry_requested_at: datetime | None = None,
     close_time: datetime | None = None,
     now: datetime | None = None,
-) -> ReportStatus | None:
-    """Pure readiness rule for one dashboard row.
+) -> tuple[ReportStatus | None, bool]:
+    """Pure readiness rule for one dashboard row, plus whether it needs healing.
 
     Args:
         report_available: Output of ``report_eligible`` for the candidate.
@@ -72,37 +82,44 @@ def dashboard_report_status(
         eval_status: ``candidate_evaluations.status`` or None when missing.
         eval_generated_at: When that evaluation row was written.
         last_completed_at: Latest finalized module for the candidate.
-        synthesis_capped: Per-candidate Gemini budget spent.
-        retry_requested_at: Last HR Retry, if still remembered.
+        synthesis_capped: Per-candidate synthesis budget spent.
+        retry_requested_at: Last automatic or manual re-queue, if remembered.
         close_time: Package deadline (Incomplete reports become due then).
         now: Clock override.
 
     Returns:
-        ``None`` while no report is available, else the readiness status.
+        ``(status, needs_heal)``. ``status`` is ``None`` while no report is
+        available and ``failed`` only once the synthesis budget is spent.
+        ``needs_heal`` is True when the last run failed or stalled, so
+        synthesis should be re-queued automatically.
     """
     if not report_available:
-        return None
+        return None, False
     if not has_job_description:
-        return "ready"
+        return "ready", False
     current = _aware(now) or datetime.now(timezone.utc)
     last = _aware(last_completed_at)
     generated = _aware(eval_generated_at)
     retry = _aware(retry_requested_at)
     fresh = generated is not None and (last is None or generated >= last)
     if fresh and eval_status in _READY_EVAL_STATUSES:
-        return "ready"
+        return "ready", False
+    if synthesis_capped:
+        return "failed", False
     retried_since = retry is not None and (generated is None or retry > generated)
     if fresh and eval_status == "failed" and not retried_since:
-        return "failed"
-    if synthesis_capped:
-        return "failed"
+        return "generating", True
     close = _aware(close_time)
     due_marks = [t for t in (last, retry) if t is not None]
     if close is not None and close <= current:
         due_marks.append(close)
-    if due_marks and current - max(due_marks) > REPORT_STALL_AFTER:
-        return "failed"
-    return "generating"
+    stalled = bool(due_marks) and current - max(due_marks) > REPORT_STALL_AFTER
+    return "generating", stalled
+
+
+def dashboard_report_status(**kwargs: Any) -> ReportStatus | None:
+    """``report_status`` half of ``dashboard_report_state`` (same arguments)."""
+    return dashboard_report_state(**kwargs)[0]
 
 
 # --- retry markers -------------------------------------------------------------
@@ -155,8 +172,96 @@ async def load_report_retry_marks(
 
 
 def reset_report_retry_marks() -> None:
-    """Drop in-process retry markers (tests)."""
+    """Drop in-process retry markers and synthesis locks (tests)."""
     _local_retry_marks.clear()
+    _local_synthesis_locks.clear()
+
+
+# --- self-healing ----------------------------------------------------------------
+
+
+def _synthesis_lock_key(candidate_id: UUID) -> str:
+    return f"mindq:report_synthesis_lock:{candidate_id}"
+
+
+async def claim_synthesis_lock(candidate_id: UUID, *, now: float | None = None) -> bool:
+    """Take the short in-flight lock that gates an automatic synthesis re-queue.
+
+    Redis ``SET NX EX`` when the ARQ pool is up (shared by every API process),
+    else a process-memory lock with the same TTL.
+
+    Args:
+        candidate_id: Candidate whose synthesis would be re-queued.
+        now: Monotonic clock override for the in-memory fallback (tests).
+
+    Returns:
+        True when the caller owns the lock and should queue synthesis; False
+        while a run is in flight in this process or another caller queued one
+        within ``SYNTHESIS_LOCK_TTL_SECONDS``.
+    """
+    # Lazy: app.services.background imports modules that import this one.
+    from app.services.background import is_ai_job_inflight
+
+    if is_ai_job_inflight(candidate_id):
+        return False
+    pool = get_arq_pool()
+    if pool is not None:
+        try:
+            acquired = await pool.set(
+                _synthesis_lock_key(candidate_id),
+                "1",
+                ex=SYNTHESIS_LOCK_TTL_SECONDS,
+                nx=True,
+            )
+            return bool(acquired)
+        except Exception:  # noqa: BLE001 - fall back to process memory
+            logger.warning("report_synthesis_lock_redis_failed candidate_id=%s", candidate_id)
+    current = time.monotonic() if now is None else now
+    for key, taken_at in list(_local_synthesis_locks.items()):
+        if current - taken_at >= SYNTHESIS_LOCK_TTL_SECONDS:
+            _local_synthesis_locks.pop(key, None)
+    if candidate_id in _local_synthesis_locks:
+        return False
+    _local_synthesis_locks[candidate_id] = current
+    return True
+
+
+async def heal_report_synthesis(
+    candidate_id: UUID,
+    enqueue: Callable[[UUID], Awaitable[Any]] | None = None,
+) -> bool:
+    """Re-queue narrative synthesis unless a run was queued moments ago.
+
+    Never raises: a dashboard or report view must still render when Redis or
+    the queue is unavailable.
+
+    Args:
+        candidate_id: Candidate whose narrative is missing, failed or stalled.
+        enqueue: Queue function; defaults to ``enqueue_refresh_report_synthesis``
+            without waiting on the run.
+
+    Returns:
+        True when this call queued a run.
+    """
+    try:
+        if not await claim_synthesis_lock(candidate_id):
+            return False
+        if enqueue is None:
+            # Lazy: app.jobs.enqueue imports services that import this module.
+            from app.jobs.enqueue import enqueue_refresh_report_synthesis
+
+            await enqueue_refresh_report_synthesis(candidate_id, await_inline=False)
+        else:
+            await enqueue(candidate_id)
+        # Restarts the dashboard stall clock so the row reads ``generating``.
+        await mark_report_retry(candidate_id)
+    except Exception:  # noqa: BLE001 - healing is best-effort
+        logger.warning(
+            "report_synthesis_heal_failed candidate_id=%s", candidate_id, exc_info=True
+        )
+        return False
+    logger.info("report_synthesis_heal_queued candidate_id=%s", candidate_id)
+    return True
 
 
 # --- batched dashboard loader ----------------------------------------------------
@@ -241,10 +346,11 @@ async def load_dashboard_report_statuses(
         }
     retries = await load_report_retry_marks(ids)
 
+    heal: list[UUID] = []
     for r in eligible:
         cid = r.candidate.id
         eval_status, generated_at = evals.get(cid, (None, None))
-        out[cid] = dashboard_report_status(
+        out[cid], needs_heal = dashboard_report_state(
             report_available=True,
             has_job_description=_has_job_description(r.package),
             eval_status=eval_status,
@@ -257,6 +363,12 @@ async def load_dashboard_report_statuses(
             close_time=getattr(r.package, "close_time", None),
             now=now,
         )
+        if needs_heal:
+            heal.append(cid)
+    # Failed or stalled runs recover on their own: no Retry button and no
+    # terminal state. The in-flight lock and the lifetime cap bound re-queues.
+    for cid in heal:
+        await heal_report_synthesis(cid)
     return out
 
 
@@ -274,10 +386,11 @@ class ReportRetryError(Exception):
 
 
 async def request_report_retry(session: AsyncSession, candidate: Any) -> ReportStatus:
-    """Queue a fresh synthesis run for a failed or stalled report.
+    """Queue a fresh synthesis run for a failed or stalled report (ops / API).
 
-    Idempotent: inside the refresh cooldown (or while a job runs) nothing new
-    is queued, so double clicks and many HR tabs never start a Gemini storm.
+    Reports heal on their own (``heal_report_synthesis``); no UI calls this
+    any more. Idempotent: inside the in-flight lock (or while a job runs)
+    nothing new is queued.
 
     Args:
         session: Async database session.
@@ -293,7 +406,7 @@ async def request_report_retry(session: AsyncSession, candidate: Any) -> ReportS
     if synthesis_cap_reached(getattr(candidate, "synthesis_attempt_count", 0)):
         raise ReportRetryError(
             "SYNTHESIS_CAP",
-            "Report generation failed. Please contact support.",
+            "Automatic report generation attempts are used up for this candidate.",
         )
     finalized = (
         await session.execute(
@@ -307,13 +420,7 @@ async def request_report_retry(session: AsyncSession, candidate: Any) -> ReportS
         raise ReportRetryError(
             "REPORT_NOT_AVAILABLE", "The report is not available yet."
         )
-    # Lazy: app.jobs.enqueue imports services that import this module.
-    from app.jobs.enqueue import enqueue_refresh_report_synthesis
-    from app.services.background import claim_report_refresh
-
-    await mark_report_retry(candidate.id)
-    if claim_report_refresh(candidate.id):
-        await enqueue_refresh_report_synthesis(candidate.id)
+    if await heal_report_synthesis(candidate.id):
         logger.info("report_retry_queued candidate_id=%s", candidate.id)
     else:
         logger.info("report_retry_deduped candidate_id=%s", candidate.id)

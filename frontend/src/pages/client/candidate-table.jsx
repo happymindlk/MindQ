@@ -9,8 +9,8 @@ function formatScore(score) {
   return score == null ? '—' : `${Number(score).toFixed(1)}%`;
 }
 
-/** @param {{ candidates: Array<object>, onReportRetried?: () => void }} props */
-function CandidateTable({ candidates, onReportRetried }) {
+/** @param {{ candidates: Array<object> }} props */
+function CandidateTable({ candidates }) {
   const showScore = candidates.some((c) => c.raw_score != null);
   const [expanded, setExpanded] = useState(() => new Set());
   const toggle = useCallback((id) => {
@@ -94,7 +94,7 @@ function CandidateTable({ candidates, onReportRetried }) {
                     </td>
                   )}
                   <td className="px-4 py-2.5 text-right">
-                    <ReportAction candidate={c} onRetried={onReportRetried} />
+                    <ReportAction candidate={c} />
                   </td>
                 </tr>
                 {open && (

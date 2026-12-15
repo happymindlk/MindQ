@@ -1,25 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cachedQuery, DEFAULT_STALE_TIME_MS, peekQuery } from '../../lib/query-cache';
 import { friendlyErrorMessage } from '../../lib/friendly-error';
-import {
-  REPORT_SUPPORT_HINT,
-  isPayloadFailed,
-  isPayloadGenerating,
-  isSynthesisCapError,
-} from './report-readiness';
+import { isPayloadFailed, isPayloadGenerating } from './report-readiness';
 
-/** Fixed re-fetch cadence while the AI synthesis is being written. */
+/** Fixed re-fetch cadence while competency insights are being prepared. */
 export const REPORT_POLL_INTERVAL_MS = 2500;
-/** While narrative is generating, do not serve a stale poll result. */
+/** While insights are being prepared, never serve a stale poll result. */
 const GENERATING_STALE_TIME_MS = 0;
 /**
- * Stop polling after this much waiting. Kept below the backend's 5-minute
- * retry cooldown so a failed background run surfaces as `stalled` (with a
- * Retry action) instead of re-queuing Gemini on every poll.
+ * Stop polling after this much waiting. Each poll lets the backend resume a
+ * failed or lost run (bounded by its in-flight lock and attempt cap), so the
+ * budget only guards against a tab polling forever; a refresh starts over.
  */
-export const NARRATIVE_POLL_BUDGET_MS = 3 * 60 * 1000;
-/** Transient poll errors tolerated before giving up (rate limit, blip). */
-export const MAX_CONSECUTIVE_POLL_FAILURES = 2;
+export const NARRATIVE_POLL_BUDGET_MS = 10 * 60 * 1000;
+/** Transient poll errors tolerated before pausing (rate limit, blip). */
+export const MAX_CONSECUTIVE_POLL_FAILURES = 4;
 
 /**
  * Cache key for a MindQ Report JSON payload (client or admin preview).
@@ -65,7 +60,11 @@ function cachedReportFetch(candidateId, fetchReportData, { force = false } = {})
 }
 
 /**
- * @typedef {'generating' | 'ready' | 'failed' | 'stalled'} NarrativeStatus
+ * `generating`: insights are being prepared (skeletons, polling).
+ * `delayed`: still preparing after the poll budget; calm copy, no polling.
+ * `unavailable`: automatic attempts used up; scores only.
+ *
+ * @typedef {'generating' | 'ready' | 'delayed' | 'unavailable'} NarrativeStatus
  */
 
 /**
@@ -73,27 +72,21 @@ function cachedReportFetch(candidateId, fetchReportData, { force = false } = {})
  *
  * Scores render from the first response. While the backend reports
  * `synthesis_status === 'generating'` the payload is silently re-fetched every
- * 2.5s (paused while the tab is hidden) until the narrative arrives. When the
- * poll budget is spent or polls keep failing, `narrativeStatus` becomes
- * `stalled` and `retryNarrative` can re-queue synthesis.
+ * 2.5s (paused while the tab is hidden) until the insights arrive. The backend
+ * resumes generation on every fetch, so there is no manual retry; if the poll
+ * budget is spent or polls keep failing, `narrativeStatus` becomes `delayed`.
  *
  * @param {string | undefined} candidateId
  * @param {(candidateId: string) => Promise<Record<string, any>>} fetchReportData
- * @param {{
- *   retryReport?: (candidateId: string) => Promise<unknown>,
- *   onReady?: (payload: Record<string, any>) => void,
- * }} [options]
+ * @param {{ onReady?: (payload: Record<string, any>) => void }} [options]
  */
-export function useReportData(candidateId, fetchReportData, { retryReport, onReady } = {}) {
+export function useReportData(candidateId, fetchReportData, { onReady } = {}) {
   const [data, setData] = useState(/** @type {Record<string, any> | null} */ (null));
   const [error, setError] = useState(/** @type {string | null} */ (null));
-  const [capped, setCapped] = useState(false);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [pollTick, setPollTick] = useState(0);
   const [pollStopped, setPollStopped] = useState(false);
-  const [retrying, setRetrying] = useState(false);
-  const [retryError, setRetryError] = useState(/** @type {string | null} */ (null));
   const pollRef = useRef({ count: 0, waitedMs: 0, failures: 0 });
   const sawGeneratingRef = useRef(false);
   const onReadyRef = useRef(onReady);
@@ -122,7 +115,6 @@ export function useReportData(candidateId, fetchReportData, { retryReport, onRea
     resetPoll();
     setLoading(true);
     setError(null);
-    setCapped(false);
     const cached = peekQuery(reportDataCacheKey(candidateId));
     // A cached "still generating" (or failed) payload must never be served
     // as-is: refetch so a finished report shows without a hard refresh.
@@ -133,11 +125,6 @@ export function useReportData(candidateId, fetchReportData, { retryReport, onRea
       })
       .catch((err) => {
         if (cancelled) return;
-        if (isSynthesisCapError(err)) {
-          setCapped(true);
-          setError(REPORT_SUPPORT_HINT);
-          return;
-        }
         setError(friendlyErrorMessage(err, 'Report unavailable'));
       })
       .finally(() => {
@@ -172,13 +159,8 @@ export function useReportData(candidateId, fetchReportData, { retryReport, onRea
           accept(payload);
           setPollTick((n) => n + 1);
         })
-        .catch((err) => {
+        .catch(() => {
           if (cancelled) return;
-          if (isSynthesisCapError(err)) {
-            setCapped(true);
-            setPollStopped(true);
-            return;
-          }
           poll.failures += 1;
           if (poll.failures >= MAX_CONSECUTIVE_POLL_FAILURES) setPollStopped(true);
           else setPollTick((n) => n + 1);
@@ -192,32 +174,11 @@ export function useReportData(candidateId, fetchReportData, { retryReport, onRea
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
-  const retryNarrative = useCallback(async () => {
-    if (!candidateId || !retryReport || retrying) return;
-    setRetrying(true);
-    setRetryError(null);
-    try {
-      await retryReport(candidateId);
-      setData((prev) =>
-        prev ? { ...prev, synthesis_status: 'generating', report_status: 'generating' } : prev,
-      );
-      sawGeneratingRef.current = true;
-      resetPoll();
-      setPollTick((n) => n + 1);
-    } catch (err) {
-      if (isSynthesisCapError(err)) setCapped(true);
-      else setRetryError(friendlyErrorMessage(err, 'Could not retry report generation'));
-    } finally {
-      setRetrying(false);
-    }
-  }, [candidateId, retryReport, retrying, resetPoll]);
-
   /** @type {NarrativeStatus | null} */
   let narrativeStatus = null;
   if (data) {
-    if (capped) narrativeStatus = 'failed';
-    else if (generating) narrativeStatus = pollStopped ? 'stalled' : 'generating';
-    else if (isPayloadFailed(data)) narrativeStatus = 'failed';
+    if (generating) narrativeStatus = pollStopped ? 'delayed' : 'generating';
+    else if (isPayloadFailed(data)) narrativeStatus = 'unavailable';
     else narrativeStatus = 'ready';
   }
 
@@ -228,9 +189,5 @@ export function useReportData(candidateId, fetchReportData, { retryReport, onRea
     retry,
     narrativeLoading: narrativeStatus === 'generating',
     narrativeStatus,
-    synthesisCapped: capped,
-    retryNarrative: retryReport ? retryNarrative : undefined,
-    retryingNarrative: retrying,
-    retryNarrativeError: retryError,
   };
 }

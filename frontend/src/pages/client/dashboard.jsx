@@ -126,7 +126,6 @@ export default function ClientDashboard() {
               open={forceOpen || expanded.has(pkg.id)}
               onToggle={toggle}
               companyName={companyName}
-              onReportRetried={refetch}
             />
           ))}
         </ul>
