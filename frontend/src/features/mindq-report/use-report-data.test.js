@@ -181,6 +181,52 @@ describe('useReportData narrative polling', () => {
   });
 });
 
+describe('useReportData refetch errors', () => {
+  it('keeps the rendered report when a later refetch fails', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(READY)
+      .mockRejectedValueOnce(new Error('network down'));
+    const { result } = renderHook(() => useReportData('cand-1', fetch));
+    await flush();
+    expect(result.current.data).toEqual(READY);
+
+    act(() => result.current.retry());
+    await flush();
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(result.current.error).toBeNull();
+    expect(result.current.data).toEqual(READY);
+    expect(result.current.narrativeStatus).toBe('ready');
+  });
+
+  it('still reports an error when the first load fails', async () => {
+    const fetch = vi.fn().mockRejectedValue(new Error('network down'));
+    const { result } = renderHook(() => useReportData('cand-1', fetch));
+    await flush();
+
+    expect(result.current.data).toBeNull();
+    expect(result.current.error).toBeTruthy();
+  });
+
+  it('does not keep another candidate\'s report when switching fails', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(READY)
+      .mockRejectedValueOnce(new Error('not found'));
+    const { result, rerender } = renderHook(({ id }) => useReportData(id, fetch), {
+      initialProps: { id: 'cand-1' },
+    });
+    await flush();
+    expect(result.current.data).toEqual(READY);
+
+    rerender({ id: 'cand-2' });
+    await flush();
+
+    expect(result.current.error).toBeTruthy();
+  });
+});
+
 describe('useReportData readiness and cache', () => {
   it('polls every 2.5 seconds', async () => {
     expect(REPORT_POLL_INTERVAL_MS).toBe(2500);

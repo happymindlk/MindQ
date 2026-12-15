@@ -154,10 +154,13 @@ class ScoringFailedError(Exception):
 async def finalize_and_score_ai(
     candidate_id: UUID, assessment_id: UUID
 ) -> None:
-    """Apply core scores, then run Gemini technical + JD pipelines.
+    """Apply core scores, grade technical items, then queue report synthesis.
 
     Core facet scoring is deferred from the submit HTTP path so candidates
-    get a fast 200. This task persists scores then runs LLM / HR side-effects.
+    get a fast 200. This task persists scores, grades open-ended technical
+    items, and only then queues the single ``refresh:{cand}`` synthesis job
+    (the submit route no longer queues its own), so synthesis always sees
+    settled inputs.
 
     Args:
         candidate_id: Candidate who just submitted.
@@ -290,11 +293,14 @@ async def release_hr_notification(session: AsyncSession, candidate_id: UUID) -> 
 async def score_ai_for_candidate(
     candidate_id: UUID, assessment_id: UUID | None = None
 ) -> None:
-    """Grade custom technical items, then JD-fit if the package is complete.
+    """Grade custom technical items, then queue the single synthesis run.
 
     Runs after test submit without blocking the candidate. Technical items are
-    evaluated sequentially (free-tier RPM). JD scoring still waits until every
-    assessment is submitted.
+    evaluated sequentially (free-tier RPM). Synthesis is never run inline here:
+    once grading has settled the inputs (and so the synthesis cache key), the
+    one ``refresh:{cand}`` job is queued, and only when the report is ready.
+    Running it inline raced a separately queued refresh job and spent two
+    capped attempts on one submission.
 
     Args:
         candidate_id: Candidate who just submitted.
@@ -317,23 +323,58 @@ async def score_ai_for_candidate(
                     candidate_id,
                     assessment_id,
                 )
-        # Fresh session for JD synthesis so technical-eval does not leave an
-        # open pooler transaction idle across a long Gemini call.
+    # Outside ``_track_ai_job``: without Redis the refresh runs inline and
+    # would otherwise see this job as in flight and skip.
+    await queue_report_synthesis_if_ready(
+        candidate_id,
+        rerun_token=f"finalize-{assessment_id}" if assessment_id else "finalize",
+    )
+
+
+async def queue_report_synthesis_if_ready(
+    candidate_id: UUID, *, rerun_token: str = "finalize"
+) -> bool:
+    """Queue ``refresh_report_synthesis`` once the report is ready. Never raises.
+
+    Without Redis the refresh runs inline (we are already off the request
+    path). If ``refresh:{cand}`` is deduped because a refresh is queued, running
+    or finished within ``keep_result``, a deferred follow-up is queued so the
+    settled inputs are still synthesized (a cache hit costs nothing).
+
+    Args:
+        candidate_id: Candidate whose scores were just finalized.
+        rerun_token: Distinguishes the deferred follow-up job id.
+
+    Returns:
+        True when a synthesis run was queued or run.
+    """
+    from app.jobs.enqueue import enqueue_refresh_report_synthesis
+    from app.jobs.settings import get_arq_pool
+
+    try:
         async with SessionLocal() as session:
             candidate = await CandidateService.get_candidate(session, candidate_id)
-            if not candidate:
-                return
-            try:
-                await CandidateService.evaluate_jd_if_package_complete(session, candidate)
-            except Exception:
-                logger.exception("jd_background_failed candidate_id=%s", candidate_id)
+            if not candidate or not await CandidateService.is_report_ready(
+                session, candidate
+            ):
+                return False
+        job = await enqueue_refresh_report_synthesis(candidate_id)
+        if job is None and get_arq_pool() is not None:
+            await _queue_refresh_rerun(candidate_id, token=rerun_token)
+        return True
+    except Exception:
+        logger.exception(
+            "report_synthesis_queue_failed candidate_id=%s", candidate_id
+        )
+        return False
 
 
 async def refresh_report_synthesis(candidate_id: UUID) -> None:
     """Regenerate missing technical grades and the report synthesis off the request path.
 
-    Queued when the last assessment is submitted and when a report view finds
-    the cached synthesis missing, stale, or failed. Technical grades run first
+    Queued by ``finalize_and_score_ai`` once a ready report's scores and
+    technical grades are settled, by the closed-package sweep, and when a
+    report view finds the cached synthesis missing, stale, or failed. Technical grades run first
     because the synthesis cache key covers technical scores; grading afterwards
     would immediately invalidate the narrative. Skips when another AI job for
     this candidate is

@@ -123,7 +123,7 @@ async def test_late_autosave_marks_exception_auto_finalized(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_late_autosave_http_enqueues_scoring_and_synthesis(candidate_client, monkeypatch):
+async def test_late_autosave_http_enqueues_scoring_job_only(candidate_client, monkeypatch):
     client, fake = candidate_client
     assessment_id = uuid.uuid4()
 
@@ -135,9 +135,7 @@ async def test_late_autosave_http_enqueues_scoring_and_synthesis(candidate_clien
 
     monkeypatch.setattr(CandidateService, "autosave_response", _raise)
     score = AsyncMock()
-    refresh = AsyncMock()
     monkeypatch.setattr(candidate_api, "enqueue_finalize_and_score_ai", score)
-    monkeypatch.setattr(candidate_api, "enqueue_refresh_report_synthesis", refresh)
 
     res = await client.post(
         "/api/v1/candidate/autosave",
@@ -145,8 +143,9 @@ async def test_late_autosave_http_enqueues_scoring_and_synthesis(candidate_clien
     )
     assert res.status_code == 409
     assert res.json()["detail"]["code"] == "TIME_EXPIRED"
+    # The finalize job queues synthesis itself once scores are settled.
     score.assert_awaited_once_with(fake.id, assessment_id, await_inline=False)
-    refresh.assert_awaited_once_with(fake.id, await_inline=False)
+    assert not hasattr(candidate_api, "enqueue_refresh_report_synthesis")
 
 
 @pytest.mark.asyncio

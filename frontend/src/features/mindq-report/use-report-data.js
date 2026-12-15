@@ -75,6 +75,8 @@ function cachedReportFetch(candidateId, fetchReportData, { force = false } = {})
  * 2.5s (paused while the tab is hidden) until the insights arrive. The backend
  * resumes generation on every fetch, so there is no manual retry; if the poll
  * budget is spent or polls keep failing, `narrativeStatus` becomes `delayed`.
+ * Once a report has rendered, a failed refetch keeps it on screen; `error` is
+ * set only when there is nothing to show for this candidate.
  *
  * @param {string | undefined} candidateId
  * @param {(candidateId: string) => Promise<Record<string, any>>} fetchReportData
@@ -89,6 +91,8 @@ export function useReportData(candidateId, fetchReportData, { onReady } = {}) {
   const [pollStopped, setPollStopped] = useState(false);
   const pollRef = useRef({ count: 0, waitedMs: 0, failures: 0 });
   const sawGeneratingRef = useRef(false);
+  /** Candidate whose payload is currently rendered (null before the first load). */
+  const loadedForRef = useRef(/** @type {string | null} */ (null));
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
 
@@ -121,10 +125,15 @@ export function useReportData(candidateId, fetchReportData, { onReady } = {}) {
     const staleCache = Boolean(cached) && (isPayloadGenerating(cached) || isPayloadFailed(cached));
     cachedReportFetch(candidateId, fetchReportData, { force: attempt > 0 || staleCache })
       .then((payload) => {
-        if (!cancelled) accept(payload);
+        if (cancelled) return;
+        loadedForRef.current = candidateId;
+        accept(payload);
       })
       .catch((err) => {
         if (cancelled) return;
+        // A later refetch (manual retry, remount over cache) that fails must not
+        // replace a report that is already on screen with an error page.
+        if (loadedForRef.current === candidateId) return;
         setError(friendlyErrorMessage(err, 'Report unavailable'));
       })
       .finally(() => {

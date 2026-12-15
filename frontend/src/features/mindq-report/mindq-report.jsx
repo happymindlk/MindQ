@@ -107,7 +107,8 @@ function SynthesisFallback({ status, withheld = false }) {
   if (status === 'generating') {
     return (
       <p className="mq-fallback">
-        Competency insights are still being prepared. Refresh this report in a moment.
+        Competency insights are still being prepared and are added to this report automatically
+        once ready.
       </p>
     );
   }
