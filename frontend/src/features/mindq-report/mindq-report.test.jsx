@@ -1,7 +1,6 @@
 import React from 'react';
 import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import MindQReport from './mindq-report';
 import {
   FIT_DISCLAIMER,
@@ -372,14 +371,17 @@ describe('MindQReport', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows a retry message when the summary failed', () => {
+  it('shows calm scores-only copy, with no retry or support message, once attempts are used up', () => {
     render(
       <MindQReport
         data={{ ...BASE, executive_summary: '', strengths: [], synthesis_status: 'failed' }}
       />,
     );
-    expect(screen.getByText(/executive summary could not be completed/i)).toBeInTheDocument();
+    expect(screen.getByText(/All scores below are complete/i)).toBeInTheDocument();
     expect(screen.getByText('No strengths recorded yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/contact support|\bAI\b/i);
   });
 
   it('explains a skipped summary', () => {
@@ -396,11 +398,14 @@ describe('MindQReport', () => {
       synthesis_status: 'generating',
     };
 
-    it('shows shimmer placeholders for AI sections and keeps scores visible', () => {
+    it('shows calm shimmer placeholders for insight sections and keeps scores visible', () => {
       const { container } = render(<MindQReport data={GENERATING} narrativeLoading />);
-      expect(screen.getByRole('status', { name: 'Generating executive summary' })).toBeInTheDocument();
-      expect(screen.getByRole('status', { name: 'Generating strengths' })).toBeInTheDocument();
-      expect(screen.getByRole('status', { name: 'Generating areas to explore' })).toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Preparing executive summary' })).toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Preparing strengths' })).toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Preparing areas to explore' })).toBeInTheDocument();
+      // Caption under Competency Breakdown and over Strengths / Areas to explore.
+      expect(screen.getAllByText('Preparing competency insights…')).toHaveLength(2);
+      expect(document.body.textContent).not.toMatch(/\bAI\b/);
       expect(screen.queryByText('No strengths recorded yet.')).not.toBeInTheDocument();
       expect(container.querySelectorAll('.mq-score-item').length).toBeGreaterThan(0);
     });
@@ -408,17 +413,18 @@ describe('MindQReport', () => {
     it('renders static copy instead of a shimmer when not polling (PDF export)', () => {
       const { container } = render(<MindQReport data={GENERATING} />);
       expect(container.querySelector('.mq-skeleton')).toBeNull();
-      expect(screen.getByText(/still being generated/i)).toBeInTheDocument();
+      expect(screen.getByText(/still being prepared/i)).toBeInTheDocument();
+      expect(screen.queryByText('Preparing competency insights…')).toBeNull();
       expect(screen.getByText('No strengths recorded yet.')).toBeInTheDocument();
     });
 
     it('prefers real narrative text over the shimmer', () => {
       render(<MindQReport data={{ ...BASE, synthesis_status: 'ok' }} narrativeLoading />);
       expect(screen.getByText('Strong analytical candidate.')).toBeInTheDocument();
-      expect(screen.queryByRole('status', { name: 'Generating executive summary' })).toBeNull();
+      expect(screen.queryByRole('status', { name: 'Preparing executive summary' })).toBeNull();
     });
 
-    it('shows Competency Breakdown insight skeletons until the AI prose lands', () => {
+    it('shows Competency Breakdown insight skeletons until the prose lands', () => {
       const bare = {
         ...GENERATING,
         competency_breakdown: GENERATING.competency_breakdown.map((r) => ({
@@ -428,87 +434,35 @@ describe('MindQReport', () => {
       };
       const { rerender } = render(<MindQReport data={bare} narrativeLoading />);
       expect(
-        screen.getByRole('status', { name: 'Generating insight for Numerical Reasoning' }),
+        screen.getByRole('status', { name: 'Preparing insight for Numerical Reasoning' }),
       ).toBeInTheDocument();
       // Deterministic scores still render under the skeletons.
       expect(screen.getByText('Numerical Reasoning')).toBeInTheDocument();
 
       rerender(<MindQReport data={{ ...BASE, synthesis_status: 'ok' }} />);
-      expect(screen.queryByRole('status', { name: /Generating insight/ })).toBeNull();
+      expect(screen.queryByRole('status', { name: /Preparing insight/ })).toBeNull();
+      expect(screen.queryByText('Preparing competency insights…')).toBeNull();
       expect(screen.getByText('Numerical Reasoning summary sentence.')).toBeInTheDocument();
     });
 
     it('shows a breakdown skeleton instead of "not available" while generating', () => {
       render(<MindQReport data={{ ...GENERATING, competency_breakdown: [] }} narrativeLoading />);
       expect(
-        screen.getByRole('status', { name: 'Generating competency breakdown' }),
+        screen.getByRole('status', { name: 'Preparing competency breakdown' }),
       ).toBeInTheDocument();
       expect(screen.queryByText('Competency scores are not available yet.')).toBeNull();
     });
   });
 
-  describe('when the AI summary stalls or fails', () => {
-    const STALLED = {
-      ...BASE,
-      executive_summary: '',
-      strengths: [],
-      areas_to_explore: [],
-      synthesis_status: 'generating',
-    };
-
-    it('offers Retry on a stalled report and keeps scores visible', async () => {
-      const onRetry = vi.fn();
-      const { container } = render(
-        <MindQReport data={STALLED} narrativeStatus="stalled" onRetryNarrative={onRetry} />,
-      );
-      const notice = screen.getByRole('alert');
-      expect(notice).toHaveTextContent(/taking longer than expected/i);
-      await userEvent.setup().click(within(notice).getByRole('button', { name: 'Retry' }));
-      expect(onRetry).toHaveBeenCalledTimes(1);
-      expect(container.querySelectorAll('.mq-score-item').length).toBeGreaterThan(0);
-    });
-
-    it('offers Retry on a failed report', () => {
-      render(
-        <MindQReport
-          data={{ ...STALLED, synthesis_status: 'failed' }}
-          narrativeStatus="failed"
-          onRetryNarrative={vi.fn()}
-        />,
-      );
-      expect(screen.getByRole('alert')).toHaveTextContent(/couldn't be generated/i);
-      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    });
-
-    it('shows contact support without Retry once the synthesis cap is reached', () => {
-      render(
-        <MindQReport
-          data={{ ...STALLED, synthesis_status: 'failed' }}
-          narrativeStatus="failed"
-          synthesisCapped
-          onRetryNarrative={vi.fn()}
-        />,
-      );
-      expect(screen.getByRole('alert')).toHaveTextContent(/contact support/i);
-      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
-    });
-
-    it('disables Retry while a retry is in flight', () => {
-      render(
-        <MindQReport
-          data={STALLED}
-          narrativeStatus="stalled"
-          onRetryNarrative={vi.fn()}
-          retryingNarrative
-        />,
-      );
-      expect(screen.getByRole('button', { name: 'Retrying…' })).toBeDisabled();
-    });
-
-    it('never renders the notice in the PDF export (no status props)', () => {
-      render(<MindQReport data={{ ...STALLED, synthesis_status: 'failed' }} />);
-      expect(screen.queryByRole('alert')).toBeNull();
-    });
+  it('never renders a retry card or alert, even for a failed report', () => {
+    render(
+      <MindQReport
+        data={{ ...BASE, executive_summary: '', strengths: [], synthesis_status: 'failed' }}
+        narrativeLoading={false}
+      />,
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('renders a 32/32 auto-submitted module as completed when the API says so', () => {

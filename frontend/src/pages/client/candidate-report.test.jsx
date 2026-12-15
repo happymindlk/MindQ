@@ -85,7 +85,7 @@ describe('ClientCandidateReport download', () => {
     getReportData.mockResolvedValue({ ...REPORT, executive_summary: '', synthesis_status: 'generating' });
     downloadReport.mockResolvedValue({ isHtml: false, synthesisStatus: 'generating', cacheState: 'BYPASS' });
     renderPage();
-    await screen.findByRole('status', { name: 'Generating executive summary' });
+    await screen.findByRole('status', { name: 'Preparing executive summary' });
 
     const button = screen.getByRole('button', { name: /Download PDF/ });
     expect(button).toBeEnabled();

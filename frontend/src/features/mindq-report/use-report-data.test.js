@@ -88,11 +88,11 @@ describe('useReportData narrative polling', () => {
       await advance(1000);
     }
     const callsAtBudget = fetch.mock.calls.length;
-    // 3 min at a fixed 2.5s cadence ≈ 72 polls + the initial load.
-    expect(callsAtBudget).toBeGreaterThan(60);
+    // 10 min at a fixed 2.5s cadence ≈ 240 polls + the initial load.
+    expect(callsAtBudget).toBeGreaterThan(200);
     expect(callsAtBudget).toBeLessThanOrEqual(1 + NARRATIVE_POLL_BUDGET_MS / REPORT_POLL_INTERVAL_MS);
     expect(result.current.narrativeLoading).toBe(false);
-    expect(result.current.narrativeStatus).toBe('stalled');
+    expect(result.current.narrativeStatus).toBe('delayed');
     expect(result.current.data).toEqual(GENERATING);
 
     for (let waited = 0; waited < 120000; waited += 1000) {
@@ -137,7 +137,7 @@ describe('useReportData narrative polling', () => {
     expect(result.current.narrativeStatus).toBe('ready');
   });
 
-  it('stalls after consecutive failed re-fetches but keeps the loaded scores', async () => {
+  it('pauses after consecutive failed re-fetches but keeps the loaded scores', async () => {
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(GENERATING)
@@ -152,7 +152,7 @@ describe('useReportData narrative polling', () => {
     expect(result.current.error).toBeNull();
     expect(result.current.data).toEqual(GENERATING);
     expect(result.current.narrativeLoading).toBe(false);
-    expect(result.current.narrativeStatus).toBe('stalled');
+    expect(result.current.narrativeStatus).toBe('delayed');
 
     await advance(60000);
     expect(fetch).toHaveBeenCalledTimes(1 + MAX_CONSECUTIVE_POLL_FAILURES);
@@ -181,7 +181,7 @@ describe('useReportData narrative polling', () => {
   });
 });
 
-describe('useReportData readiness, cache and retry', () => {
+describe('useReportData readiness and cache', () => {
   it('polls every 2.5 seconds', async () => {
     expect(REPORT_POLL_INTERVAL_MS).toBe(2500);
     expect(narrativePollDelay(0)).toBe(2500);
@@ -225,67 +225,25 @@ describe('useReportData readiness, cache and retry', () => {
     expect(onReady).toHaveBeenCalledWith(READY);
   });
 
-  it('reports failed synthesis and re-queues it on retryNarrative', async () => {
-    const FAILED = { synthesis_status: 'failed', report_status: 'failed' };
-    const fetch = vi.fn().mockResolvedValueOnce(FAILED).mockResolvedValueOnce(READY);
-    const retryReport = vi.fn().mockResolvedValue({ report_status: 'generating' });
-    const { result } = renderHook(() => useReportData('cand-1', fetch, { retryReport }));
-    await flush();
-    expect(result.current.narrativeStatus).toBe('failed');
-
-    await act(async () => {
-      await result.current.retryNarrative();
-    });
-    expect(retryReport).toHaveBeenCalledWith('cand-1');
-    expect(result.current.narrativeStatus).toBe('generating');
-
-    await advance(REPORT_POLL_INTERVAL_MS);
-    expect(result.current.data).toEqual(READY);
-    expect(result.current.narrativeStatus).toBe('ready');
-  });
-
-  it('retries a stalled report and resets the poll budget', async () => {
-    const fetch = vi.fn().mockResolvedValue(GENERATING);
-    const retryReport = vi.fn().mockResolvedValue({ report_status: 'generating' });
-    const { result } = renderHook(() => useReportData('cand-1', fetch, { retryReport }));
-    await flush();
-    for (let waited = 0; waited <= NARRATIVE_POLL_BUDGET_MS + 5000; waited += 2500) {
-      await advance(2500);
-    }
-    expect(result.current.narrativeStatus).toBe('stalled');
-    const calls = fetch.mock.calls.length;
-
-    await act(async () => {
-      await result.current.retryNarrative();
-    });
-    expect(result.current.narrativeStatus).toBe('generating');
-    await advance(REPORT_POLL_INTERVAL_MS);
-    expect(fetch.mock.calls.length).toBe(calls + 1);
-  });
-
-  it('surfaces the synthesis cap as a support message without retry', async () => {
-    const cap = Object.assign(new Error('Limit reached'), { code: 'SYNTHESIS_CAP', status: 429 });
-    const fetch = vi.fn().mockRejectedValue(cap);
-    const { result } = renderHook(() =>
-      useReportData('cand-1', fetch, { retryReport: vi.fn() }),
-    );
-    await flush();
-    expect(result.current.synthesisCapped).toBe(true);
-    expect(result.current.error).toMatch(/contact support/i);
-  });
-
-  it('marks the report capped when Retry hits the synthesis cap', async () => {
+  it('shows scores only, without polling or retry, once attempts are used up', async () => {
     const FAILED = { synthesis_status: 'failed', report_status: 'failed' };
     const fetch = vi.fn().mockResolvedValue(FAILED);
-    const cap = Object.assign(new Error('Limit reached'), { code: 'SYNTHESIS_CAP', status: 409 });
-    const retryReport = vi.fn().mockRejectedValue(cap);
-    const { result } = renderHook(() => useReportData('cand-1', fetch, { retryReport }));
+    const { result } = renderHook(() => useReportData('cand-1', fetch));
     await flush();
-    await act(async () => {
-      await result.current.retryNarrative();
-    });
-    expect(result.current.synthesisCapped).toBe(true);
-    expect(result.current.narrativeStatus).toBe('failed');
+    expect(result.current.narrativeStatus).toBe('unavailable');
+    expect(result.current.narrativeLoading).toBe(false);
+    expect(result.current).not.toHaveProperty('retryNarrative');
+    await advance(60000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('never serves a cached failed payload without refetching', async () => {
+    setQuery(reportDataCacheKey('cand-1'), { synthesis_status: 'failed', report_status: 'failed' });
+    const fetch = vi.fn().mockResolvedValue(GENERATING);
+    const { result } = renderHook(() => useReportData('cand-1', fetch));
+    await flush();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(result.current.narrativeLoading).toBe(true);
   });
 
   it('does not poll a withheld (pending) report even though report_status is generating', async () => {

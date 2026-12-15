@@ -8,8 +8,12 @@ export const CLIENT_DASHBOARD_KEY = 'client:dashboard';
 
 /** Dashboard refresh cadence while any report is still generating. */
 export const DASHBOARD_REPORT_POLL_MS = 5000;
-/** Stop auto-refreshing after this long; the backend flips stalls to `failed`. */
-export const DASHBOARD_REPORT_POLL_BUDGET_MS = 3 * 60 * 1000;
+/**
+ * Stop auto-refreshing after this long. Each refresh lets the backend resume
+ * failed or stalled runs, and View Report unlocks on its own after a short
+ * wait, so nobody is ever locked out once polling pauses.
+ */
+export const DASHBOARD_REPORT_POLL_BUDGET_MS = 5 * 60 * 1000;
 
 /**
  * Re-fetch the dashboard while a report is generating so View Report lights
@@ -18,7 +22,7 @@ export const DASHBOARD_REPORT_POLL_BUDGET_MS = 3 * 60 * 1000;
  *
  * @param {boolean} active
  * @param {() => Promise<void>} reload
- * @returns {() => void} Resets the poll budget (e.g. after a manual Retry).
+ * @returns {() => void} Resets the poll budget (e.g. on a manual refresh).
  */
 function useDashboardReportPolling(active, reload) {
   const waitedRef = useRef(0);
