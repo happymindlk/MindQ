@@ -4,7 +4,6 @@ import {
   isPayloadGenerating,
   isReportGenerating,
   isReportReady,
-  isSynthesisCapError,
   reportReadiness,
 } from './report-readiness';
 
@@ -30,14 +29,15 @@ describe('report readiness states', () => {
   it('maps report_status onto readiness, treating legacy payloads as ready', () => {
     expect(reportReadiness({ ...available, report_status: 'ready' })).toBe('ready');
     expect(reportReadiness({ ...available, report_status: 'generating' })).toBe('generating');
-    expect(reportReadiness({ ...available, report_status: 'failed' })).toBe('failed');
+    // No user-facing failed state: spent attempts still open the score report.
+    expect(reportReadiness({ ...available, report_status: 'failed' })).toBe('ready');
     expect(reportReadiness(available)).toBe('ready');
     expect(reportReadiness({ status: 'in_progress', report_status: 'ready' })).toBeNull();
   });
 
-  it('only treats ready reports as openable', () => {
+  it('never locks a failed report: only generating ones wait', () => {
     expect(isReportReady({ ...available, report_status: 'generating' })).toBe(false);
-    expect(isReportReady({ ...available, report_status: 'failed' })).toBe(false);
+    expect(isReportReady({ ...available, report_status: 'failed' })).toBe(true);
     expect(isReportGenerating({ ...available, report_status: 'generating' })).toBe(true);
   });
 
@@ -48,10 +48,5 @@ describe('report readiness states', () => {
     expect(isPayloadGenerating(null)).toBe(false);
     expect(isPayloadFailed({ report_status: 'failed' })).toBe(true);
     expect(isPayloadFailed({ synthesis_status: 'ok', report_status: 'ready' })).toBe(false);
-  });
-
-  it('recognises the synthesis cap error code', () => {
-    expect(isSynthesisCapError({ code: 'SYNTHESIS_CAP' })).toBe(true);
-    expect(isSynthesisCapError(new Error('x'))).toBe(false);
   });
 });

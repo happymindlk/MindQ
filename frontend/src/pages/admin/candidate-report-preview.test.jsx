@@ -83,11 +83,11 @@ describe('CandidateReportPreview', () => {
     try {
       renderPreview();
       expect(await screen.findByText('Numerical Reasoning')).toBeInTheDocument();
-      expect(screen.getByRole('status', { name: 'Generating executive summary' })).toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Preparing executive summary' })).toBeInTheDocument();
 
       await vi.advanceTimersByTimeAsync(3000);
       expect(await screen.findByText('Strong analytical candidate.')).toBeInTheDocument();
-      expect(screen.queryByRole('status', { name: 'Generating executive summary' })).toBeNull();
+      expect(screen.queryByRole('status', { name: 'Preparing executive summary' })).toBeNull();
       expect(getReportData).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
@@ -109,7 +109,7 @@ describe('CandidateReportPreview', () => {
     getReportData.mockResolvedValue({ ...REPORT, executive_summary: '', synthesis_status: 'generating' });
     downloadReport.mockResolvedValue({ isHtml: false, synthesisStatus: 'generating' });
     renderPreview();
-    await screen.findByRole('status', { name: 'Generating executive summary' });
+    await screen.findByRole('status', { name: 'Preparing executive summary' });
     const button = screen.getByRole('button', { name: /Download PDF/ });
     expect(button).toBeEnabled();
     await user.click(button);

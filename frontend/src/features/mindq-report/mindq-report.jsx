@@ -10,6 +10,7 @@ import {
   RESPONSIBLE_USE_STATEMENT,
 } from './report-copy';
 import { REPORT_FONT_FACE_CSS } from './report-fonts';
+import { PREPARING_INSIGHTS_COPY } from './report-readiness';
 import { safeLogoUrl } from './report-logo';
 import { REPORT_CSS } from './report-styles';
 import { visibleSubscales } from './report-subscales';
@@ -91,9 +92,8 @@ function SynthesisFallback({ status, withheld = false }) {
   }
   if (status === 'failed') {
     return (
-      <p className="mq-fallback" role="status">
-        The executive summary could not be completed on the last attempt. It retries
-        automatically when this report is reopened.
+      <p className="mq-fallback">
+        An executive summary is not available for this report. All scores below are complete.
       </p>
     );
   }
@@ -107,7 +107,7 @@ function SynthesisFallback({ status, withheld = false }) {
   if (status === 'generating') {
     return (
       <p className="mq-fallback">
-        The executive summary is still being generated. Reopen this report in a minute.
+        Competency insights are still being prepared. Refresh this report in a moment.
       </p>
     );
   }
@@ -119,10 +119,15 @@ function SynthesisFallback({ status, withheld = false }) {
   );
 }
 
+/** Calm on-screen caption above narrative placeholders. */
+function PreparingCaption() {
+  return <p className="mq-preparing">{PREPARING_INSIGHTS_COPY}</p>;
+}
+
 const SKELETON_LINE_WIDTHS = ['100%', '96%', '92%', '88%', '64%'];
 
 /**
- * Shimmer placeholder for AI narrative still generating in the background.
+ * Shimmer placeholder for narrative insights still being prepared.
  * On-screen only: the PDF export never passes `narrativeLoading`, so exported
  * files fall back to static copy instead of a frozen shimmer.
  *
@@ -351,43 +356,6 @@ function toViewModel(data) {
   };
 }
 
-/**
- * On-screen notice when the AI synthesis stalled or failed. Deterministic
- * scores stay visible; Retry re-queues synthesis unless the budget is spent.
- * Hidden in print and never passed by the PDF export.
- *
- * @param {{
- *   status: 'stalled' | 'failed',
- *   capped: boolean,
- *   onRetry?: () => void,
- *   retrying: boolean,
- *   error?: string | null,
- * }} props
- */
-function NarrativeStatusNotice({ status, capped, onRetry, retrying, error }) {
-  const title = capped
-    ? 'Report generation failed'
-    : status === 'stalled'
-      ? 'The AI summary is taking longer than expected'
-      : "The AI summary couldn't be generated";
-  const body = capped
-    ? 'Please contact support. Scores below are complete.'
-    : 'Scores below are complete. Retry to generate the competency insights, strengths and areas to explore.';
-  return (
-    <div className="mq-narrative-notice" role="alert">
-      <div>
-        <p className="mq-narrative-notice-title">{title}</p>
-        <p>{error || body}</p>
-      </div>
-      {!capped && onRetry && (
-        <button type="button" className="mq-narrative-retry" onClick={onRetry} disabled={retrying}>
-          {retrying ? 'Retrying…' : 'Retry'}
-        </button>
-      )}
-    </div>
-  );
-}
-
 /** @param {{ group: CategoryGroup, narrativeLoading?: boolean }} props */
 function CategoryBreakdown({ group, narrativeLoading = false }) {
   return (
@@ -440,7 +408,7 @@ function CategoryBreakdown({ group, narrativeLoading = false }) {
               narrativeLoading &&
               !row.withheld &&
               !row.notStarted && (
-                <NarrativeSkeleton lines={2} label={`Generating insight for ${row.assessmentName}`} />
+                <NarrativeSkeleton lines={2} label={`Preparing insight for ${row.assessmentName}`} />
               )
             )}
             {row.statusNote && <p className="mq-status-note">{row.statusNote}</p>}
@@ -466,26 +434,12 @@ function CategoryBreakdown({ group, narrativeLoading = false }) {
  *   data: Record<string, any> | null | undefined,
  *   logoSrc?: string | null,
  *   narrativeLoading?: boolean,
- *   narrativeStatus?: 'generating' | 'ready' | 'failed' | 'stalled' | null,
- *   synthesisCapped?: boolean,
- *   onRetryNarrative?: () => void,
- *   retryingNarrative?: boolean,
- *   retryNarrativeError?: string | null,
  * }} props
  *   `logoSrc` overrides the client logo URL (PDF export passes an inlined data URL).
- *   `narrativeLoading` shows shimmer placeholders for AI sections still generating.
- *   `narrativeStatus` `stalled` / `failed` shows an on-screen Retry notice.
+ *   `narrativeLoading` shows calm shimmer placeholders for insights still being
+ *   prepared (on-screen only; print and PDF hide the caption).
  */
-export default function MindQReport({
-  data,
-  logoSrc,
-  narrativeLoading = false,
-  narrativeStatus = null,
-  synthesisCapped = false,
-  onRetryNarrative,
-  retryingNarrative = false,
-  retryNarrativeError = null,
-}) {
+export default function MindQReport({ data, logoSrc, narrativeLoading = false }) {
   if (!data) return null;
   const vm = toViewModel(data);
   const logo = safeLogoUrl(logoSrc ?? data.company_logo_url);
@@ -562,7 +516,7 @@ export default function MindQReport({
               {vm.summary ? (
                 <p className="mq-summary">{vm.summary}</p>
               ) : narrativeLoading ? (
-                <NarrativeSkeleton lines={5} label="Generating executive summary" />
+                <NarrativeSkeleton lines={5} label="Preparing executive summary" />
               ) : (
                 <SynthesisFallback status={vm.synthesisStatus} withheld={vm.scoresWithheld} />
               )}
@@ -573,23 +527,13 @@ export default function MindQReport({
             </section>
           </div>
 
-          {(narrativeStatus === 'stalled' || narrativeStatus === 'failed') &&
-            (onRetryNarrative || synthesisCapped) && (
-              <NarrativeStatusNotice
-                status={narrativeStatus}
-                capped={synthesisCapped}
-                onRetry={onRetryNarrative}
-                retrying={retryingNarrative}
-                error={retryNarrativeError}
-              />
-            )}
-
           <section className="mq-section competency-section" aria-label="Competency Breakdown">
             {firstGroup ? (
               <>
                 {/* Title travels with the first group so it is never orphaned at a page end. */}
                 <div className={KEEP_TOGETHER} data-pdf-block>
                   <h2 className="mq-section-title">Competency Breakdown</h2>
+                  {narrativeLoading && <PreparingCaption />}
                   <CategoryBreakdown group={firstGroup} narrativeLoading={narrativeLoading} />
                 </div>
                 {restGroups.map((group) => (
@@ -604,7 +548,10 @@ export default function MindQReport({
               <div className={KEEP_TOGETHER} data-pdf-block>
                 <h2 className="mq-section-title">Competency Breakdown</h2>
                 {narrativeLoading ? (
-                  <NarrativeSkeleton lines={4} label="Generating competency breakdown" />
+                  <>
+                    <PreparingCaption />
+                    <NarrativeSkeleton lines={4} label="Preparing competency breakdown" />
+                  </>
                 ) : (
                   <p className="mq-fallback">Competency scores are not available yet.</p>
                 )}
@@ -613,10 +560,13 @@ export default function MindQReport({
           </section>
 
           <section className={`mq-strengths-risks list-section ${KEEP_TOGETHER}`} data-pdf-block>
+            {narrativeLoading && (vm.strengths.length === 0 || vm.risks.length === 0) && (
+              <PreparingCaption />
+            )}
             <div className="mq-sr-col mq-sr-strengths strengths-block">
               <h2>Strengths</h2>
               {vm.strengths.length === 0 && narrativeLoading ? (
-                <NarrativeSkeleton lines={3} label="Generating strengths" />
+                <NarrativeSkeleton lines={3} label="Preparing strengths" />
               ) : vm.strengths.length === 0 ? (
                 <p className="mq-fallback">No strengths recorded yet.</p>
               ) : (
@@ -630,7 +580,7 @@ export default function MindQReport({
             <div className="mq-sr-col mq-sr-risks areas-block">
               <h2>Areas to explore</h2>
               {vm.risks.length === 0 && narrativeLoading ? (
-                <NarrativeSkeleton lines={3} label="Generating areas to explore" />
+                <NarrativeSkeleton lines={3} label="Preparing areas to explore" />
               ) : vm.risks.length === 0 ? (
                 <p className="mq-fallback">No areas to explore recorded yet.</p>
               ) : (

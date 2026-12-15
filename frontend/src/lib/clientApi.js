@@ -198,20 +198,6 @@ export const clientApi = {
   },
 
   /**
-   * Re-queue AI synthesis for a failed or stalled report (idempotent).
-   *
-   * @param {string} candidateId
-   * @returns {Promise<{ report_status: 'generating' | 'ready' | 'failed' }>}
-   */
-  retryReport(candidateId) {
-    return clientFetch(
-      `/api/v1/client/candidates/${encodeURIComponent(candidateId)}/report/retry`,
-      'Could not retry report generation',
-      { method: 'POST' },
-    );
-  },
-
-  /**
    * Download the server-rendered (WeasyPrint, cached) report PDF — the same
    * file admins get from `adminApi.downloadReport`.
    *

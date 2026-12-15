@@ -376,7 +376,6 @@ def test_report_data_enqueues_refresh_with_refresh_job_id(monkeypatch):
         enqueued.append(cid)
 
     monkeypatch.setattr(cr, "enqueue_refresh_report_synthesis", _enqueue)
-    monkeypatch.setattr(cr, "claim_report_refresh", lambda *_a, **_k: True)
     monkeypatch.setattr(cr, "is_ai_job_inflight", lambda *_a, **_k: False)
     monkeypatch.setattr(cr, "read_report_snapshot", AsyncMock(return_value=None))
     monkeypatch.setattr(cr, "load_catalog_categories", AsyncMock(return_value={}))
