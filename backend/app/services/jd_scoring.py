@@ -71,6 +71,11 @@ from app.services.report_synthesis import (
 )
 from app.services.alignment_check import alignment_problems, correct_alignment_labels
 from app.services.report_tier import ReportTier, report_tier_for_package
+from app.services.v6_rule_check import (
+    apply_rule_fallbacks,
+    find_rule_hits,
+    rule_retry_suffix,
+)
 from app.services.scoring import _extract_answer, _parse_number, crt_credit, sjt_credit
 from app.synthesis_limits import MAX_CANDIDATE_SYNTHESIS_ATTEMPTS
 
@@ -88,6 +93,9 @@ _ERROR_MAX_CHARS = 1000
 _HARD_WORD_RETRIES = 2
 _WATCH_WORD_RETRIES = 1
 _QUESTION_RETRIES = 1
+# Clear v6 rule breaks (raw score, certainty, fit wording, data-quality area):
+# one retry for all of them together, then fixed in code or accepted and logged.
+_RULE_RETRIES = 1
 # Cap reasoning so synthesis finishes in ~8–12s instead of unbounded thinking.
 SYNTHESIS_THINKING_BUDGET = 512
 # Per-attempt client timeout. SDK ``HttpOptions.timeout`` is milliseconds.
@@ -1268,6 +1276,36 @@ def normalize_interview_focus(narrative: ReportNarrative) -> None:
     narrative.interview_focus_areas = kept
 
 
+def apply_stored_corrections(
+    narrative: ReportNarrative,
+    *,
+    assessment_scores: list[dict[str, Any]] | None,
+    report_tier: ReportTier,
+    job_description: str = "",
+) -> ReportNarrative:
+    """Apply the code-side v6 corrections to a narrative read from storage.
+
+    Reports saved before a check existed get it on the next read, without a
+    new Gemini call. Schema validators (interview order, "Look for" strip)
+    already ran in ``model_validate``. Logged at INFO so page loads stay quiet.
+
+    Args:
+        narrative: Narrative just validated from ``candidate_evaluations``.
+        assessment_scores: ``prompt_assessments`` for the report's outcomes.
+        report_tier: ``essentials`` or ``full``.
+        job_description: HR text, for the rule-check skips.
+
+    Returns:
+        The same narrative, corrected in place.
+    """
+    normalize_interview_focus(narrative)
+    correct_alignment_labels(narrative, assessment_scores, log_level=logging.INFO)
+    apply_rule_fallbacks(
+        narrative, report_tier, job_description=job_description, log_level=logging.INFO
+    )
+    return narrative
+
+
 _ANSWER_KEY_FIELDS = frozenset({"correct_answer", "is_correct"})
 # benchmark_rubric is intentional JD context for Gemini, not a leaked MCQ key.
 
@@ -1373,6 +1411,8 @@ def score_against_jd_with_model(
     - Flagged interview question: one targeted retry, then ``HeldForReviewError``.
     - Watch-list word (skipped when the job description uses it): one targeted
       retry, then the report is accepted and the match logged.
+    - Clear v6 rule breaks (``v6_rule_check``): one retry for all hits, then
+      code fixes what it safely can and the rest is accepted and logged.
 
     A held narrative keeps its text and lists the affected sections in
     ``held_sections``; renderers print the placeholder there.
@@ -1433,6 +1473,8 @@ def score_against_jd_with_model(
             ) from last_error
         raise last_error
 
+    rule_retries = 0
+    watch_accepted = False
     retries: dict[Severity, int] = {"hard": 0, "question": 0, "watch": 0}
     limits: dict[Severity, int] = {
         "hard": _HARD_WORD_RETRIES,
@@ -1447,9 +1489,45 @@ def score_against_jd_with_model(
             severity: [hit for hit in hits if hit.severity == severity]
             for severity in ("hard", "question", "watch")
         }
+        if watch_accepted:
+            by_severity["watch"] = []
         severity = next((sev for sev in ("hard", "question", "watch") if by_severity[sev]), None)
         if severity is None:
-            return narrative, model, usage
+            rule_hits = find_rule_hits(narrative, job_description=job_description)
+            if not rule_hits:
+                return narrative, model, usage
+            for each_rule in rule_hits:
+                logger.warning(
+                    "report_synthesis_rule_match rule=%s field=%s match=%s context=%s",
+                    each_rule.rule,
+                    each_rule.field,
+                    each_rule.match,
+                    each_rule.context,
+                )
+            if rule_retries >= _RULE_RETRIES:
+                apply_rule_fallbacks(
+                    narrative, report_tier, job_description=job_description
+                )
+                return narrative, model, usage
+            rule_retries += 1
+            try:
+                raw, model, usage = _complete_once(
+                    completer, base_prompt + rule_retry_suffix(rule_hits)
+                )
+                narrative = _parse_and_validate(
+                    raw, assessment_scores, report_tier, final=True
+                )
+            except (
+                ValidationError,
+                JdScoringUnavailable,
+                json.JSONDecodeError,
+            ) as exc:
+                logger.warning(
+                    "report_synthesis_attempt_failed retry=%s severity=rule error=%s",
+                    rule_retries,
+                    exc,
+                )
+            continue
 
         hit = by_severity[severity][0]
         for each in by_severity[severity]:
@@ -1492,9 +1570,11 @@ def score_against_jd_with_model(
                 hit.match,
                 hit.context,
             )
-            return narrative, model, usage
+            watch_accepted = True
+            continue
 
         blocking = by_severity["hard"] + by_severity["question"]
+        apply_rule_fallbacks(narrative, report_tier, job_description=job_description)
         held = narrative.model_copy(
             update={"held_sections": held_sections_for(blocking)}
         )
@@ -1588,6 +1668,12 @@ class JdScoringService:
             except ValidationError:
                 logger.warning("jd_scoring_cache_invalid candidate_id=%s", candidate.id)
                 return CachedSynthesis(None, "stale", needs_refresh=True)
+            apply_stored_corrections(
+                narrative,
+                assessment_scores=prompt_assessments(outcomes),
+                report_tier=report_tier_for_package(package),
+                job_description=jd,
+            )
             status = getattr(row, "status", None) or EVAL_STATUS_OK
             if status == EVAL_STATUS_HELD:
                 # Do not auto-retry held reports on reopen; only regenerate when

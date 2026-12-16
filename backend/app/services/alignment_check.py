@@ -255,13 +255,17 @@ def alignment_problems(
 
 
 def correct_alignment_labels(
-    narrative: ReportNarrative, assessment_scores: list[dict[str, Any]] | None
+    narrative: ReportNarrative,
+    assessment_scores: list[dict[str, Any]] | None,
+    *,
+    log_level: int = logging.WARNING,
 ) -> None:
     """Lower each too-generous label to the one v6 allows (in place) and log it.
 
     Args:
         narrative: Synthesis to correct.
         assessment_scores: Server-computed score table sent to Gemini.
+        log_level: Level for the log line (``INFO`` on report reads).
     """
     problems = alignment_problems(narrative, assessment_scores)
     for item in narrative.role_alignment:
@@ -269,7 +273,8 @@ def correct_alignment_labels(
             continue
         before, after = problems[item.capability_key]
         item.alignment = after
-        logger.warning(
+        logger.log(
+            log_level,
             "report_synthesis_alignment_corrected capability=%s from=%s to=%s",
             item.capability_key,
             before,
