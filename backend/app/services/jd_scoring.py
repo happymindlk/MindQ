@@ -69,6 +69,7 @@ from app.services.report_synthesis import (
     outcomes_fingerprint,
     prompt_assessments,
 )
+from app.services.alignment_check import alignment_problems, correct_alignment_labels
 from app.services.report_tier import ReportTier, report_tier_for_package
 from app.services.scoring import _extract_answer, _parse_number, crt_credit, sjt_credit
 from app.synthesis_limits import MAX_CANDIDATE_SYNTHESIS_ATTEMPTS
@@ -1246,6 +1247,27 @@ def normalize_subscale_notes(
             item.subscale_notes = item.subscale_notes[:2]
 
 
+def normalize_interview_focus(narrative: ReportNarrative) -> None:
+    """Drop interview items that repeat an earlier topic (v6: no two items on one topic).
+
+    Runs before the tier count check, so too few items left triggers the
+    normal retry.
+
+    Args:
+        narrative: Synthesis to de-duplicate in place.
+    """
+    seen: set[str] = set()
+    kept = []
+    for item in narrative.interview_focus_areas:
+        topic = " ".join(item.topic.casefold().split())
+        if topic in seen:
+            logger.warning("report_synthesis_duplicate_interview_topic topic=%s", item.topic)
+            continue
+        seen.add(topic)
+        kept.append(item)
+    narrative.interview_focus_areas = kept
+
+
 _ANSWER_KEY_FIELDS = frozenset({"correct_answer", "is_correct"})
 # benchmark_rubric is intentional JD context for Gemini, not a leaked MCQ key.
 
@@ -1278,9 +1300,10 @@ def _parse_and_validate(
         raw: Model completion text.
         assessment_scores: Server-computed score table sent to Gemini.
         report_tier: ``essentials`` or ``full``.
-        final: Last schema attempt. Wrong ``assessed`` flags are then corrected
-            from the mapping table instead of failing the report, because code
-            knows which assessments were completed.
+        final: Last schema attempt. Wrong ``assessed`` flags and alignment
+            labels more generous than v6 allows are then corrected in code
+            instead of failing the report, because code knows which
+            assessments were completed and what they show.
 
     Returns:
         Validated narrative (wording not yet checked).
@@ -1288,6 +1311,9 @@ def _parse_and_validate(
     narrative = parse_evaluation_json(raw)
     validate_narrative_keys(narrative, assessment_scores)
     normalize_subscale_notes(narrative, report_tier, assessment_scores)
+    normalize_interview_focus(narrative)
+    if final:
+        correct_alignment_labels(narrative, assessment_scores)
     problems, mismatches = _tier_problems(narrative, report_tier, assessment_scores)
     if problems and final and mismatches:
         logger.warning(
@@ -1295,6 +1321,12 @@ def _parse_and_validate(
         )
         correct_assessed_flags(narrative, assessment_scores)
         problems, _ = _tier_problems(narrative, report_tier, assessment_scores)
+    generous = alignment_problems(narrative, assessment_scores)
+    if generous:
+        problems.append(
+            "alignment_too_generous="
+            + ",".join(f"{key}:{old}->{new}" for key, (old, new) in sorted(generous.items()))
+        )
     if problems:
         raise JdScoringUnavailable(
             f"report_synthesis_tier_check_failed: {'; '.join(problems)}"

@@ -9,11 +9,14 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 _SENTENCE_END = (".", "!", "?")
 # Lightweight article cleanup for Gemini slips like "a inclination".
 _ARTICLE_A_BEFORE_VOWEL = re.compile(r"\ba ([aeiouAEIOU]\w+)\b")
+# "Listen for:" is printed by code, so a leading "Look for" repeats it.
+_LOOK_FOR_PREFIX = re.compile(r"^look\s+for\s*:?\s+(?=\S)", re.IGNORECASE)
+_NOT_ASSESSED = "not assessed"
 
 Alignment = Literal[
     "results_strongly_align",
@@ -247,10 +250,16 @@ class InterviewFocusItem(BaseModel):
         description="One sentence on the evidence a well-supported answer contains.",
     )
 
-    @field_validator("topic", "linked_to", "why", "listen_for", mode="before")
+    @field_validator("topic", "linked_to", "why", mode="before")
     @classmethod
     def normalize_text(cls, value: Any) -> str:
         return _clean_text(value)
+
+    @field_validator("listen_for", mode="before")
+    @classmethod
+    def normalize_listen_for(cls, value: Any) -> str:
+        # Keep the rest of the sentence exactly as written.
+        return _LOOK_FOR_PREFIX.sub("", _clean_text(value), count=1)
 
     @field_validator("questions", mode="before")
     @classmethod
@@ -331,6 +340,39 @@ class ReportNarrative(BaseModel):
         if not cleaned:
             raise ValueError("must not be blank")
         return cleaned
+
+    @model_validator(mode="after")
+    def order_interview_focus(self) -> ReportNarrative:
+        """Order interview items as v6 asks, keeping every item.
+
+        v6: cover the job's Critical priorities first, then the clearest areas
+        to explore, then untested Critical or Important priorities. The sort
+        is stable, so Gemini's order holds within each group, and it is
+        idempotent, so stored narratives are ordered the same way on read.
+        """
+        critical_labels = [
+            item.capability_label.casefold()
+            for item in self.priority_coverage
+            if item.importance == "critical" and item.capability_label.strip()
+        ] + [
+            CAPABILITY_LABELS[item.capability_key].casefold()
+            for item in self.priority_coverage
+            if item.importance == "critical"
+        ]
+
+        def rank(item: InterviewFocusItem) -> int:
+            linked = item.linked_to.casefold()
+            is_critical = "(critical)" in linked or any(
+                label in linked for label in critical_labels
+            )
+            if _NOT_ASSESSED in linked:
+                return 2 if is_critical else 3
+            return 0 if is_critical else 1
+
+        ordered = sorted(self.interview_focus_areas, key=rank)
+        if ordered != self.interview_focus_areas:
+            self.interview_focus_areas = ordered
+        return self
 
     def without_held_sections(self) -> ReportNarrative:
         """Copy with every held section emptied, for client-facing payloads.
