@@ -509,11 +509,9 @@ def test_essentials_layout_sections_and_fixed_blocks():
     # Coverage pills and the dashed not-assessed chip on an untested priority.
     assert "mq-pill-not-assessed" in html and "mq-pill-assessed" in html
     assert "mq-ifa-link-not-assessed" in html
-    # Interview card parts, questions in quotes, badges from the layout.
+    # Interview card parts and questions in quotes.
     assert "&ldquo;Tell me about a time you pursued a new opportunity without being asked.&rdquo;" in html
     assert "Listen for:" in text and "Why: " in text
-    assert '<span class="mq-badge">New</span>' in html
-    assert '<span class="mq-badge">Updated</span>' in html
     # performance_summary + role_relevance print together; trait modules show notes.
     assert "Reasoning sits in the moderate band. Relevant to numbers-based proposals." in text
     assert "High fairness relates to pricing." in text

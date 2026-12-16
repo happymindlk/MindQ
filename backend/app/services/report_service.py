@@ -16,7 +16,6 @@ from app.services.report_view import (
     INTERVIEW_NOTE,
     LABEL_NOTE,
     RESPONSIBLE_USE_STATEMENT,
-    SECTION_BADGES,
     build_report_view,
 )
 
@@ -208,7 +207,6 @@ class ReportService:
             report=report,
             view=build_report_view(report),
             copy=REPORT_COPY,
-            badges=SECTION_BADGES,
             category_averages=[],
             corporate_logo_url=corporate_logo_url,
             # When a logo wordmark is present, skip the text name so PDFs do not

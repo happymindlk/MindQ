@@ -67,6 +67,17 @@ describe('report print stylesheet (A4)', () => {
     }
   });
 
+  it('lets bullet sections break between bullets, keeping each bullet whole', () => {
+    expect(selectorsWith(css, 'break-inside: auto')).toContain('.mindq-report .mq-dot-section');
+    expect(selectorsWith(css, 'break-inside: avoid')).not.toContain('.mindq-report .mq-dot-section');
+    expect(selectorsWith(css, 'break-inside: avoid')).toContain('.mindq-report li');
+    expect(selectorsWith(css, 'break-after: avoid')).toContain('.mindq-report .mq-section-title');
+  });
+
+  it('carries no section badge styles', () => {
+    expect(css).not.toContain('.mq-badge');
+  });
+
   it('lets the results section flow on from page 1 instead of forcing a page break', () => {
     expect(selectorsWith(printBlock, 'break-before: page')).not.toContain('.mindq-report .mq-results');
   });

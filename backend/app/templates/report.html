@@ -394,7 +394,7 @@
         }
         .mq-responsible-use-text { font-size: 9.5pt; line-height: 1.5; }
 
-        /* ── v6 additions: tier pill, badges, coverage, interview cards ── */
+        /* ── v6 additions: tier pill, coverage, interview cards ── */
         .mq-eyebrow-row { margin-bottom: 2px; }
         .mq-eyebrow-row .mq-eyebrow { display: inline-block; margin: 0 8px 0 0 !important; vertical-align: middle; }
         .mq-tier-pill {
@@ -408,18 +408,6 @@
             font-weight: 700;
             letter-spacing: 0.1em;
             text-transform: uppercase;
-        }
-        .mq-badge {
-            display: inline-block;
-            margin-left: 8px;
-            padding: 1px 8px;
-            border-radius: 999px;
-            background: #FB7D8B;
-            color: #ffffff;
-            font-size: 7pt;
-            font-weight: 700;
-            letter-spacing: 0.1em;
-            vertical-align: middle;
         }
         .mq-coverage-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
         .mq-coverage-table td { width: 50%; vertical-align: middle; padding: 0; }
@@ -500,13 +488,15 @@
            WeasyPrint duplicates overflowing avoid-break boxes across pages. */
         .competency-card, .mq-score-item, .summary-box, .strengths-block, .areas-block,
         .mq-subscale-row, .mq-score-summary, .mq-status-note, .mq-q-card,
-        .mq-takeaways, .mq-headline, .mq-strengths-risks, .mq-verify,
+        .mq-takeaways, .mq-headline, .mq-strengths-risks,
         .mq-responsible-use, .mq-coverage-row, .mq-coverage-table tr, .mq-ifa-card,
-        .mq-note, .mq-subscale-note, .mq-dot-list li, .mq-reliability, .mq-work-environment,
-        .mq-support {
+        .mq-note, .mq-subscale-note, .mq-dot-list li {
             page-break-inside: avoid;
             break-inside: avoid;
         }
+        /* Bullet sections may break between bullets (each bullet stays whole;
+           the heading stays with the first bullet). */
+        .mq-dot-section { page-break-inside: auto; break-inside: auto; }
         .mq-group, .competency-section, .subscale-group { page-break-inside: auto; break-inside: auto; }
         p, li { orphans: 3; widows: 3; }
         /* A heading never ends a page: it moves with the first block it introduces. */
@@ -518,8 +508,8 @@
     </style>
 </head>
 <body>
-{%- macro section_title(text, key=None) -%}
-<h2 class="mq-section-title">{{ text }}{% if key and badges.get(key) %}<span class="mq-badge">{{ badges[key] }}</span>{% endif %}</h2>
+{%- macro section_title(text) -%}
+<h2 class="mq-section-title">{{ text }}</h2>
 {%- endmacro -%}
 {%- macro dot_list(items, key) -%}
 {% if key in view.held_sections %}
@@ -648,7 +638,7 @@
 
     {% if not view.scores_withheld and view.report_tier == 'essentials' and (view.priority_coverage or 'priority_coverage' in view.held_sections) %}
     <section class="mq-block mq-priority-coverage" aria-label="Priority coverage">
-        {{ section_title('Priority coverage', 'priority_coverage') }}
+        {{ section_title('Priority coverage') }}
         {% if 'priority_coverage' in view.held_sections %}
         <p class="mq-fallback">{{ copy.held_section }}</p>
         {% else %}
@@ -892,15 +882,15 @@
     </table>
 
     {% if view.report_tier == 'full' and (view.work_environment or 'work_environment_notes' in view.held_sections) %}
-    <section class="mq-block mq-work-environment" aria-label="Work environment notes">
-        {{ section_title('Work environment notes', 'work_environment_notes') }}
+    <section class="mq-block mq-dot-section mq-work-environment" aria-label="Work environment notes">
+        {{ section_title('Work environment notes') }}
         {{ dot_list(view.work_environment, 'work_environment_notes') }}
     </section>
     {% endif %}
 
     {% if not view.scores_withheld %}
     <section class="mq-section mq-interview-focus" aria-label="Interview focus areas">
-        {{ section_title('Interview focus areas', 'interview_focus_areas') }}
+        {{ section_title('Interview focus areas') }}
         {% if 'interview_focus_areas' in view.held_sections %}
         <p class="mq-fallback">{{ copy.held_section }}</p>
         {% elif view.interview_focus %}
@@ -937,22 +927,22 @@
     {% endif %}
 
     {% if view.report_tier == 'full' and (view.support_suggestions or 'support_suggestions' in view.held_sections) %}
-    <section class="mq-block mq-support" aria-label="Support suggestions">
-        {{ section_title('Support suggestions', 'support_suggestions') }}
+    <section class="mq-block mq-dot-section mq-support" aria-label="Support suggestions">
+        {{ section_title('Support suggestions') }}
         {{ dot_list(view.support_suggestions, 'support_suggestions') }}
     </section>
     {% endif %}
 
     {% if view.verify_separately or 'verify_separately' in view.held_sections %}
-    <section class="mq-block mq-verify" aria-label="Verify separately">
+    <section class="mq-block mq-dot-section mq-verify" aria-label="Verify separately">
         {{ section_title('Verify separately') }}
         {{ dot_list(view.verify_separately, 'verify_separately') }}
     </section>
     {% endif %}
 
     {% if view.reliability_notes or 'reliability_notes' in view.held_sections %}
-    <section class="mq-block mq-reliability" aria-label="Reliability notes">
-        {{ section_title('Reliability notes', 'reliability_notes') }}
+    <section class="mq-block mq-dot-section mq-reliability" aria-label="Reliability notes">
+        {{ section_title('Reliability notes') }}
         {{ dot_list(view.reliability_notes, 'reliability_notes') }}
     </section>
     {% endif %}

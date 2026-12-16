@@ -545,17 +545,30 @@ async def build_technical_report_data(
     Returns:
         The MindQ Report payload.
     """
+    context = preloaded.context if preloaded is not None else None
     if preloaded is not None:
         snapshot = snapshot_from_row(preloaded.snapshot_row, candidate.id)
     else:
         snapshot = await read_report_snapshot(db, candidate.id)
     if snapshot is not None:
-        return snapshot
+        if context is None:
+            context = await _load_report_context(db, candidate)
+        # The tier follows the package's current plan: a snapshot written under
+        # another plan (e.g. B, then the package moved to A) is rebuilt live,
+        # which also re-queues synthesis for the new tier.
+        if snapshot.report_tier == report_tier_for_package(context.package):
+            return snapshot
+        logger.info(
+            "report_snapshot_tier_changed candidate_id=%s snapshot=%s plan_tier=%s",
+            candidate.id,
+            snapshot.report_tier,
+            report_tier_for_package(context.package),
+        )
     return await assemble_technical_report_data(
         db,
         candidate,
         queue_refresh=queue_refresh,
-        context=preloaded.context if preloaded is not None else None,
+        context=context,
     )
 
 
