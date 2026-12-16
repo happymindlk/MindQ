@@ -672,7 +672,7 @@ async def get_admin_candidate_scorecard(
 # (``description``, often several KB per package) and must not ship the
 # per-package secrets (``track_secret``, ``review_token``) to every console load.
 _PACKAGE_OVERVIEW_SQL = """
-    select id, corporate_id, title, target_role, status, access_code,
+    select id, corporate_id, title, target_role, report_plan, status, access_code,
            is_active, allow_open_enrollment, client_approved, published_at,
            reviewed_at, open_time, close_time, created_at, updated_at,
            corporate_name, corporate_slug, candidate_count

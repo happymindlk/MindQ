@@ -1,4 +1,8 @@
-"""View-model helpers that mirror the frontend MindQReport layout for WeasyPrint."""
+"""View-model helpers that mirror the frontend MindQReport layout for WeasyPrint.
+
+Section order and fixed wording follow docs/MindQ_Report_Prompt_v6.md (section 6
+and 7) and the Essentials / Full layout designs.
+"""
 from __future__ import annotations
 
 import re
@@ -9,6 +13,62 @@ PSYCHOMETRIC_CATEGORIES: frozenset[str] = frozenset({"Cognitive", "Personality",
 _SINGLE_METRIC_MODULES: tuple[str, ...] = ("personal initiative", "cognicheck")
 _FILLER_WORDS = re.compile(r"\b(scale|test|assessment|inventory|questionnaire)\b")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
+# A bare number (or percentage) is never printed beside a result bar.
+_NUMERIC_ONLY = re.compile(r"^-?\d+(?:\.\d+)?\s*%?$")
+
+ALIGNMENT_DISPLAY: dict[str, str] = {
+    "results_strongly_align": "Results strongly align",
+    "results_partly_align": "Results partly align",
+    "results_show_less_alignment": "Results show less alignment",
+    "not_assessed": "Not assessed",
+}
+IMPORTANCE_DISPLAY: dict[str, str] = {
+    "critical": "Critical",
+    "important": "Important",
+    "helpful": "Helpful",
+}
+CONFIDENCE_DISPLAY: dict[str, str] = {
+    "high": "High confidence",
+    "moderate": "Moderate confidence",
+    "low": "Low confidence",
+}
+_IMPORTANCE_RANK: dict[str, int] = {"critical": 0, "important": 1, "helpful": 2}
+
+# v6 section 6: fixed blocks printed by code, verbatim.
+FOOTER_NOTICE = (
+    "This is an auto-generated MindQ report. It is confidential and prepared for "
+    "the named client only. It cannot be reproduced, edited or redistributed without "
+    "the written consent of MindQ (Pvt.) Ltd. It must not be entered into other "
+    "automated tools to make decisions about candidates."
+)
+FIT_DISCLAIMER = (
+    "This assessment is not an indication of whether the candidate is a good fit. "
+    "This report is merely an analysis of assessment results. You need to conduct "
+    "the necessary interviews to decide whether the candidate is the ideal candidate."
+)
+RESPONSIBLE_USE_STATEMENT = (
+    "This report is one input to be considered alongside the candidate's CV, "
+    "interviews and references. It contains no hiring recommendation, fit score or "
+    "ranking. Results reflect self-description and short tasks completed at one point "
+    "in time, and they do not predict future behaviour. Candidates who need "
+    "adjustments to take the assessments should be accommodated."
+)
+LABEL_NOTE = (
+    "The labels in this section describe how the assessment results align with what "
+    "the job asks. They are not scores, and they are not a pass or fail."
+)
+INTERVIEW_NOTE = (
+    "These are suggested questions for a structured, job-related interview. Ask every "
+    "candidate for this role the same core questions, and do not discuss assessment "
+    "results with the candidate during the interview."
+)
+COVERAGE_NOTE = (
+    "This report is based on one assessment from each category. Priorities marked "
+    '"Not assessed" were not measured and are included in the interview focus areas.'
+)
+# v6 section 9.2: printed in place of a section held for MindQ review.
+HELD_SECTION_TEXT = "This section is being prepared by the MindQ team"
+TIER_LABELS: dict[str, str] = {"essentials": "Essentials report", "full": "Full report"}
 
 
 def as_number(value: Any) -> float | None:
@@ -115,15 +175,19 @@ def visible_subscales(assessment_name: str, subscales: list[dict[str, Any]]) -> 
 
 
 def _format_row_value(row: dict[str, Any]) -> str:
+    """Band text beside a result bar, never a percentage (mirrors React ``formatRowValue``).
+
+    A descriptive display value (a count such as ``2 of 3`` or an
+    interpersonal style name) precedes the band; a bare number is dropped.
+    """
+    parts: list[str] = []
     display = row.get("display_score")
+    if display and not _NUMERIC_ONLY.match(str(display).strip()):
+        parts.append(str(display))
     band = row.get("band")
-    if display:
-        return f"{display} · {band}" if band else str(display)
-    score = row.get("score")
-    if score is not None:
-        pct = format_score(score)
-        return f"{pct} · {band}" if band else pct
-    return str(band or "")
+    if band:
+        parts.append(str(band))
+    return " · ".join(parts)
 
 
 def _withheld_status_label(item: dict[str, Any], timed_out: bool) -> str:
@@ -264,23 +328,16 @@ def _to_breakdown_rows(raw: Any) -> list[dict[str, Any]]:
                         "score": score,
                     }
                 ),
-                # When facet bars are present, drop the prose trait-list summary
-                # ("Extraversion Average; …") so the PDF shows progress bars only.
-                "summary": (
-                    ""
-                    if subscales
-                    else str(item.get("performance_summary") or "").strip()
-                ),
+                # v6: performance_summary and role_relevance print together as
+                # one paragraph under the bar. Trait modules show their facet
+                # bars and subscale notes instead (layout design).
+                "summary": "" if subscales else _joined_summary(item),
+                "subscale_notes": _subscale_notes(item) if subscales else [],
                 "subscales": [
                     {
                         **facet,
                         "bar_width": bar_width(facet.get("position_pct")),
-                        "value_label": (
-                            f"{format_score(facet['position_pct'])}"
-                            f"{f' · {facet['band']}' if facet.get('band') else ''}"
-                            if facet.get("position_pct") is not None
-                            else (facet.get("band") or "")
-                        ),
+                        "value_label": facet.get("band") or "",
                     }
                     for facet in subscales
                 ],
@@ -290,6 +347,93 @@ def _to_breakdown_rows(raw: Any) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def _joined_summary(item: dict[str, Any]) -> str:
+    parts = [
+        str(item.get(key) or "").strip()
+        for key in ("performance_summary", "role_relevance")
+    ]
+    return " ".join(part for part in parts if part)
+
+
+def _subscale_notes(item: dict[str, Any]) -> list[str]:
+    notes: list[str] = []
+    for note in item.get("subscale_notes") or []:
+        text = str(note.get("note") if isinstance(note, dict) else note or "").strip()
+        if text:
+            notes.append(text)
+    return notes
+
+
+def _priority_coverage(raw: Any) -> list[dict[str, Any]]:
+    """Priority coverage rows, Critical first (v6 essentials list).
+
+    Args:
+        raw: ``priority_coverage`` from the report payload.
+
+    Returns:
+        Rows with ``label``, ``importance_label`` and ``assessed``.
+    """
+    if not isinstance(raw, list):
+        return []
+    rows: list[tuple[int, int, dict[str, Any]]] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("capability_label") or "").strip()
+        importance = str(item.get("importance") or "").strip().lower()
+        if not label or importance not in IMPORTANCE_DISPLAY:
+            continue
+        rows.append(
+            (
+                _IMPORTANCE_RANK[importance],
+                index,
+                {
+                    "label": label,
+                    "importance_label": IMPORTANCE_DISPLAY[importance],
+                    "assessed": item.get("assessed") is True,
+                },
+            )
+        )
+    return [row for _, _, row in sorted(rows, key=lambda r: (r[0], r[1]))]
+
+
+def _interview_focus(raw: Any) -> list[dict[str, Any]]:
+    """Structured interview focus items; pre-v6 plain strings are dropped.
+
+    Args:
+        raw: ``interview_focus_areas`` from the report payload.
+
+    Returns:
+        Cards with ``topic``, ``linked_to``, ``not_assessed``, ``why``,
+        ``questions`` and ``listen_for``.
+    """
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        topic = str(item.get("topic") or "").strip()
+        questions = [
+            str(q).strip() for q in item.get("questions") or [] if str(q or "").strip()
+        ]
+        if not topic or not questions:
+            continue
+        linked_to = str(item.get("linked_to") or "").strip()
+        out.append(
+            {
+                "index": len(out) + 1,
+                "topic": topic,
+                "linked_to": linked_to,
+                "not_assessed": "not assessed" in linked_to.lower(),
+                "why": str(item.get("why") or "").strip(),
+                "questions": questions[:2],
+                "listen_for": str(item.get("listen_for") or "").strip(),
+            }
+        )
+    return out
 
 
 def _category_summaries(raw: Any) -> dict[str, str]:
@@ -331,6 +475,45 @@ def _as_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
     return [str(item).strip() for item in value if str(item or "").strip()]
+
+
+def _role_alignment(raw: Any) -> list[dict[str, Any]]:
+    """Role-alignment rows, Critical first, with code-printed display labels.
+
+    Args:
+        raw: ``role_alignment`` from the report payload.
+
+    Returns:
+        Rows with ``label``, ``importance_label``, ``alignment`` (CSS key),
+        ``alignment_label``, ``confidence_label`` and ``evidence``.
+    """
+    if not isinstance(raw, list):
+        return []
+    rows: list[tuple[int, int, dict[str, Any]]] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("capability_label") or "").strip()
+        alignment = str(item.get("alignment") or "").strip()
+        if not label or alignment not in ALIGNMENT_DISPLAY:
+            continue
+        importance = str(item.get("importance") or "").strip().lower()
+        confidence = str(item.get("confidence") or "").strip().lower()
+        rows.append(
+            (
+                _IMPORTANCE_RANK.get(importance, 3),
+                index,
+                {
+                    "label": label,
+                    "importance_label": IMPORTANCE_DISPLAY.get(importance, ""),
+                    "alignment": alignment,
+                    "alignment_label": ALIGNMENT_DISPLAY[alignment],
+                    "confidence_label": CONFIDENCE_DISPLAY.get(confidence, ""),
+                    "evidence": str(item.get("evidence") or "").strip(),
+                },
+            )
+        )
+    return [row for _, _, row in sorted(rows, key=lambda r: (r[0], r[1]))]
 
 
 def build_report_view(report: dict[str, Any]) -> dict[str, Any]:
@@ -388,7 +571,12 @@ def build_report_view(report: dict[str, Any]) -> dict[str, Any]:
                 "scorecard": _as_list(raw.get("scorecard")),
             }
         )
+    tier = "essentials" if report.get("report_tier") == "essentials" else "full"
+    held = {str(name) for name in report.get("held_sections") or []}
     return {
+        "report_tier": tier,
+        "tier_label": TIER_LABELS[tier],
+        "held_sections": held,
         "company_name": str(report.get("company_name") or "").strip(),
         "candidate_name": str(report.get("candidate_full_name") or "Candidate"),
         "candidate_email": str(report.get("candidate_email") or "—"),
@@ -398,14 +586,25 @@ def build_report_view(report: dict[str, Any]) -> dict[str, Any]:
         "incomplete": incomplete,
         "scores_withheld": scores_withheld,
         "show_completion_ratio": partial and total_assessments > 0,
+        "headline": str(report.get("headline") or "").strip() or None,
+        "takeaways": _as_list(report.get("key_takeaways"))[:3],
         "summary": summary,
+        "priority_coverage": _priority_coverage(report.get("priority_coverage")),
+        "role_alignment": (
+            _role_alignment(report.get("role_alignment")) if tier == "full" else []
+        ),
+        "interview_focus": _interview_focus(report.get("interview_focus_areas")),
+        "work_environment": (
+            _as_list(report.get("work_environment_notes")) if tier == "full" else []
+        ),
+        "support_suggestions": (
+            _as_list(report.get("support_suggestions")) if tier == "full" else []
+        ),
+        "reliability_notes": _as_list(report.get("reliability_notes")),
+        "verify_separately": _as_list(report.get("verify_separately")),
         "synthesis_status": str(report.get("synthesis_status") or "pending"),
         "strengths": _as_list(report.get("strengths")),
-        "risks": _as_list(
-            report.get("areas_to_explore")
-            if report.get("areas_to_explore") is not None
-            else report.get("risks_and_antipatterns")
-        ),
+        "risks": _as_list(report.get("areas_to_explore")),
         "groups": _group_rows(breakdown, _category_summaries(report.get("category_summaries"))),
         "customs": customs,
     }

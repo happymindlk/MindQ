@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.report_tier import report_tier_for_package
 from app.auth import HRUserContext, get_current_hr_user, is_ops_role
 from app.database import get_db
 from app.jobs.enqueue import enqueue_refresh_report_synthesis
@@ -29,6 +30,8 @@ from app.schemas.mindq_report import (
     ReportRetryResponse,
     SynthesisStatus,
     role_alignment_for_report,
+    priority_coverage_for_report,
+    interview_focus_for_report,
 )
 from app.services.report_readiness import (
     ReportRetryError,
@@ -542,17 +545,30 @@ async def build_technical_report_data(
     Returns:
         The MindQ Report payload.
     """
+    context = preloaded.context if preloaded is not None else None
     if preloaded is not None:
         snapshot = snapshot_from_row(preloaded.snapshot_row, candidate.id)
     else:
         snapshot = await read_report_snapshot(db, candidate.id)
     if snapshot is not None:
-        return snapshot
+        if context is None:
+            context = await _load_report_context(db, candidate)
+        # The tier follows the package's current plan: a snapshot written under
+        # another plan (e.g. B, then the package moved to A) is rebuilt live,
+        # which also re-queues synthesis for the new tier.
+        if snapshot.report_tier == report_tier_for_package(context.package):
+            return snapshot
+        logger.info(
+            "report_snapshot_tier_changed candidate_id=%s snapshot=%s plan_tier=%s",
+            candidate.id,
+            snapshot.report_tier,
+            report_tier_for_package(context.package),
+        )
     return await assemble_technical_report_data(
         db,
         candidate,
         queue_refresh=queue_refresh,
-        context=preloaded.context if preloaded is not None else None,
+        context=context,
     )
 
 
@@ -645,6 +661,10 @@ async def assemble_technical_report_data(
     elif queue_refresh and missing_open_evals:
         await _heal(candidate.id)
 
+    # Held sections never reach the client: the renderers print the
+    # "being prepared" placeholder for each name in ``held_sections``.
+    if synthesis is not None:
+        synthesis = synthesis.without_held_sections()
     released = bool(synthesis and scores_released)
     summaries = performance_summaries(candidate.full_name, outcomes, synthesis)
     breakdown = build_competency_breakdown(outcomes, summaries, synthesis)
@@ -674,6 +694,7 @@ async def assemble_technical_report_data(
         target_role=(package.target_role or package.title or "") if package else "",
         total_assessments_completed=completed_count,
         total_assessments=len(assessments),
+        report_tier=report_tier_for_package(package),
         incomplete=scores_released and not fully_released,
         scores_withheld=not scores_released,
         snapshot_schema=REPORT_SNAPSHOT_SCHEMA,
@@ -681,16 +702,22 @@ async def assemble_technical_report_data(
         headline=(synthesis.headline if released else ""),
         key_takeaways=(synthesis.key_takeaways if released else []),
         executive_summary=(synthesis.executive_summary if released else ""),
+        priority_coverage=(
+            priority_coverage_for_report(synthesis.priority_coverage) if released else []
+        ),
         role_alignment=(
             role_alignment_for_report(synthesis.role_alignment) if released else []
         ),
         strengths=(synthesis.strengths if released else []),
         areas_to_explore=(synthesis.areas_to_explore if released else []),
         work_environment_notes=(synthesis.work_environment_notes if released else []),
-        interview_focus_areas=(synthesis.interview_focus_areas if released else []),
+        interview_focus_areas=(
+            interview_focus_for_report(synthesis.interview_focus_areas) if released else []
+        ),
         verify_separately=(synthesis.verify_separately if released else []),
         support_suggestions=(synthesis.support_suggestions if released else []),
         reliability_notes=(synthesis.reliability_notes if released else []),
+        held_sections=(list(synthesis.held_sections) if released else []),
         competency_breakdown=breakdown,
         category_summaries=(
             build_category_summaries(candidate.full_name, outcomes, synthesis)

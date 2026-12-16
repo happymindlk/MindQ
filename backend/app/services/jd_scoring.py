@@ -1,16 +1,18 @@
-"""MindQ Report synthesis (Gemini): narrative sections for the v5.1 report.
+"""MindQ Report synthesis (Gemini): narrative sections for the v6 report.
 
 Generated only in background tasks: after the last test is submitted, and when
 a report view finds the cache missing, stale, or failed.
 Report views read the cache via ``read_cached`` and never wait on Gemini.
 Answer keys are stripped from evidence.
-The cache key covers the prompt version, the role brief, and the completed
-scores, so a prompt change or a re-graded assessment regenerates the synthesis.
+The cache key covers the prompt version, the report tier, the role brief, and
+the completed scores, so a prompt change, a plan change or a re-graded
+assessment regenerates the synthesis.
 
 Outcomes are persisted on ``candidate_evaluations.status``: ``ok`` rows carry the
 payload; ``failed`` rows carry ``last_error`` and are retried when a report is opened;
-``held_for_review`` keeps the payload with a placeholder executive summary and
-does not auto-retry on reopen.
+``held_for_review`` keeps the payload, lists the affected sections in
+``held_sections`` (renderers print a placeholder there) and does not auto-retry
+on reopen.
 """
 from __future__ import annotations
 
@@ -43,6 +45,9 @@ from app.prompts.jd_scoring import PROMPT_VERSION, SYSTEM_INSTRUCTION, build_use
 from app.schemas.candidate import CandidateQuestion
 from app.schemas.jd_evaluation import (
     CAPABILITY_KEYS,
+    CAPABILITY_LABELS,
+    CAPABILITY_SOURCES,
+    HOLDABLE_SECTIONS,
     REPORT_NARRATIVE_JSON_SCHEMA,
     ReportNarrative,
 )
@@ -64,6 +69,13 @@ from app.services.report_synthesis import (
     outcomes_fingerprint,
     prompt_assessments,
 )
+from app.services.alignment_check import alignment_problems, correct_alignment_labels
+from app.services.report_tier import ReportTier, report_tier_for_package
+from app.services.v6_rule_check import (
+    apply_rule_fallbacks,
+    find_rule_hits,
+    rule_retry_suffix,
+)
 from app.services.scoring import _extract_answer, _parse_number, crt_credit, sjt_credit
 from app.synthesis_limits import MAX_CANDIDATE_SYNTHESIS_ATTEMPTS
 
@@ -75,10 +87,15 @@ EVAL_STATUS_OK = "ok"
 EVAL_STATUS_FAILED = "failed"
 EVAL_STATUS_HELD = "held_for_review"
 BANNED_LANGUAGE_ERROR = "banned_language_held_for_review"
-HELD_EXECUTIVE_SUMMARY = "This summary is being prepared by the MindQ team"
+# v6 section 9.2: printed by the renderers in place of a held section.
+HELD_SECTION_TEXT = "This section is being prepared by the MindQ team"
 _ERROR_MAX_CHARS = 1000
 _HARD_WORD_RETRIES = 2
 _WATCH_WORD_RETRIES = 1
+_QUESTION_RETRIES = 1
+# Clear v6 rule breaks (raw score, certainty, fit wording, data-quality area):
+# one retry for all of them together, then fixed in code or accepted and logged.
+_RULE_RETRIES = 1
 # Cap reasoning so synthesis finishes in ~8–12s instead of unbounded thinking.
 SYNTHESIS_THINKING_BUDGET = 512
 # Per-attempt client timeout. SDK ``HttpOptions.timeout`` is milliseconds.
@@ -289,6 +306,11 @@ _SKIP_WORDING_KEYS = frozenset(
         "confidence",
         "category",
         "subscale_key",
+        "assessed",
+        # HR's own wording about the job element (v6 scans topic, why,
+        # questions and listen_for, not linked_to).
+        "linked_to",
+        "held_sections",
     }
 )
 
@@ -344,10 +366,38 @@ def _compile_word_pattern(phrases: tuple[str, ...]) -> re.Pattern[str]:
     )
 
 
+# Interview question check (v6 section 5): a question must never mention the
+# assessments or touch on personal or protected matters. Plural forms count.
+_QUESTION_TERMS: tuple[str, ...] = (
+    "assessment",
+    "test",
+    "score",
+    "result",
+    "report",
+    "personality",
+    "extravert",
+    "introvert",
+    "neurotic",
+    "stress",
+    "anxious",
+    "health",
+    "family",
+    "married",
+    "children",
+    "age",
+    "religion",
+)
+
+
 _HARD_PATTERN = _compile_word_pattern(_HARD_PHRASES)
 _WATCH_PATTERN = _compile_word_pattern(_WATCH_PHRASES)
+_QUESTION_PATTERN = re.compile(
+    r"(?<!\w)(" + "|".join(re.escape(t) for t in _QUESTION_TERMS) + r")s?(?!\w)",
+    re.IGNORECASE,
+)
 _SNIPPET_RADIUS = 60
-Severity = Literal["hard", "watch"]
+# ``question``: a flagged interview question (one retry, then held for review).
+Severity = Literal["hard", "watch", "question"]
 
 
 @dataclass(frozen=True)
@@ -385,7 +435,11 @@ class BannedLanguageError(JdScoringUnavailable):
 
 
 class HeldForReviewError(Exception):
-    """Hard-list wording after retries; payload kept with a placeholder summary."""
+    """Hard-list wording or a flagged interview question after retries.
+
+    The narrative is kept intact (for the MindQ team) with ``held_sections``
+    listing the affected sections; renderers print ``HELD_SECTION_TEXT`` there.
+    """
 
     def __init__(
         self,
@@ -469,18 +523,29 @@ def hash_job_description(job_description: str) -> str:
     return hashlib.sha256(job_description.strip().encode("utf-8")).hexdigest()
 
 
-def synthesis_cache_key(job_description: str, outcomes: list[ModuleOutcome]) -> str:
-    """Cache key for a stored synthesis.
+def synthesis_cache_key(
+    job_description: str,
+    outcomes: list[ModuleOutcome],
+    report_tier: ReportTier = "full",
+) -> str:
+    """Cache key for a stored synthesis (v6 section 9).
 
     Args:
         job_description: Resolved role brief.
         outcomes: Completed module outcomes the synthesis is written against.
+        report_tier: ``essentials`` or ``full``, from the package plan.
 
     Returns:
-        Hex SHA-256 over prompt version, role brief, and completed scores.
+        Hex SHA-256 over prompt version, report tier, role brief, and completed
+        scores.
     """
     material = "\n".join(
-        (PROMPT_VERSION, hash_job_description(job_description), outcomes_fingerprint(outcomes))
+        (
+            PROMPT_VERSION,
+            report_tier,
+            hash_job_description(job_description),
+            outcomes_fingerprint(outcomes),
+        )
     )
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
@@ -505,12 +570,9 @@ def resolve_job_description(package: Package | None) -> str:
     role = (getattr(package, "target_role", None) or package.title or "").strip()
     if not role:
         return ""
-    return (
-        f"Role: {role}\n"
-        "No detailed job description was provided. Evaluate fit for this role "
-        "based on the technical assessment evidence and typical expectations "
-        "for the position."
-    )
+    # Same question/answer format as the job description PDF (v6 section 4);
+    # every other question is absent, so the priorities count as not provided.
+    return f"Job title\n{role}"
 
 
 def _complete_profile(progress: CandidateProgress | None) -> dict[str, Any] | None:
@@ -905,6 +967,61 @@ def find_banned_words(obj: Any) -> list[str]:
     return [hit.match for hit in find_banned_matches(obj)]
 
 
+def find_question_matches(narrative: ReportNarrative | dict[str, Any]) -> list[BannedMatch]:
+    """Flag interview questions that mention assessments or personal matters.
+
+    Only ``interview_focus_areas[i].questions[j]`` is scanned (v6 section 5).
+
+    Args:
+        narrative: Parsed synthesis or its model dump.
+
+    Returns:
+        One ``question``-severity hit per flagged term (first occurrence).
+    """
+    data = narrative.model_dump() if isinstance(narrative, ReportNarrative) else narrative
+    found: list[BannedMatch] = []
+    seen: set[str] = set()
+    for i, item in enumerate((data or {}).get("interview_focus_areas") or []):
+        if not isinstance(item, dict):
+            continue
+        for j, question in enumerate(item.get("questions") or []):
+            text = str(question or "")
+            for match in _QUESTION_PATTERN.finditer(text):
+                token = match.group(1).lower()
+                if token in seen:
+                    continue
+                seen.add(token)
+                found.append(
+                    BannedMatch(
+                        field=f"interview_focus_areas[{i}].questions[{j}]",
+                        match=token,
+                        context=_snippet_around(text, match.start(), match.end()),
+                        severity="question",
+                    )
+                )
+    return found
+
+
+_TOP_LEVEL_FIELD = re.compile(r"^([A-Za-z_]+)")
+
+
+def held_sections_for(matches: Iterable[BannedMatch]) -> list[str]:
+    """Top-level report sections touched by unresolved matches.
+
+    Args:
+        matches: Hard-list or interview-question hits left after retries.
+
+    Returns:
+        Sorted section names (e.g. ``["interview_focus_areas", "strengths"]``).
+    """
+    out: set[str] = set()
+    for hit in matches:
+        found = _TOP_LEVEL_FIELD.match(hit.field or "")
+        if found and found.group(1) in HOLDABLE_SECTIONS:
+            out.add(found.group(1))
+    return sorted(out)
+
+
 def assert_no_banned_words(
     narrative: ReportNarrative, *, job_description: str = ""
 ) -> None:
@@ -976,7 +1093,7 @@ def validate_narrative_keys(
             )
     bad_caps = [
         item.capability_key
-        for item in narrative.role_alignment
+        for item in [*narrative.priority_coverage, *narrative.role_alignment]
         if item.capability_key not in CAPABILITY_KEYS
     ]
     if bad_caps:
@@ -993,6 +1110,200 @@ def validate_narrative_keys(
             "report_synthesis_missing_category_summaries categories=%s",
             sorted(missing_categories),
         )
+
+
+def assessed_capabilities(assessment_scores: list[dict[str, Any]] | None) -> set[str]:
+    """Capability keys informed by at least one result in ``assessment_scores``.
+
+    Args:
+        assessment_scores: Server-computed score table sent to Gemini.
+
+    Returns:
+        Keys from the v6 CAPABILITIES table with a primary or supporting result.
+    """
+    instruments = {
+        str(row.get("instrument") or "") for row in assessment_scores or []
+    }
+    return {key for key, sources in CAPABILITY_SOURCES.items() if sources & instruments}
+
+
+def _tier_problems(
+    narrative: ReportNarrative,
+    report_tier: ReportTier,
+    assessment_scores: list[dict[str, Any]] | None,
+) -> tuple[list[str], list[str]]:
+    """Run the v6 tier checks (section 5) without changing the narrative.
+
+    Returns:
+        ``(problems, flag_mismatches)``: every failed check, and the subset that
+        are only wrong ``assessed`` flags (capability keys).
+    """
+    problems: list[str] = []
+    assessed = assessed_capabilities(assessment_scores)
+    coverage = narrative.priority_coverage
+
+    bad_keys = [
+        item.capability_key
+        for item in [*coverage, *narrative.role_alignment]
+        if item.capability_key not in CAPABILITY_KEYS
+    ]
+    if bad_keys:
+        problems.append(f"invalid_capability_keys={sorted(set(bad_keys))}")
+    flag_mismatches = sorted(
+        {
+            item.capability_key
+            for item in coverage
+            if item.assessed != (item.capability_key in assessed)
+        }
+    )
+    if flag_mismatches:
+        problems.append(f"assessed_flag_mismatch={flag_mismatches}")
+
+    def _count(name: str, value: list[Any], low: int, high: int) -> None:
+        if not low <= len(value) <= high:
+            problems.append(f"{name}_count={len(value)} expected {low}-{high}")
+
+    interviews = narrative.interview_focus_areas
+    if report_tier == "essentials":
+        if narrative.role_alignment:
+            problems.append("role_alignment must be empty on essentials")
+        if narrative.work_environment_notes:
+            problems.append("work_environment_notes must be empty on essentials")
+        if narrative.support_suggestions:
+            problems.append("support_suggestions must be empty on essentials")
+        _count("strengths", narrative.strengths, 2, 4)
+        _count("areas_to_explore", narrative.areas_to_explore, 2, 4)
+        _count("interview_focus_areas", interviews, 3, 5)
+        linked = [f"{item.linked_to} {item.why}".casefold() for item in interviews]
+        for item in coverage:
+            if item.importance != "critical" or item.capability_key in assessed:
+                continue
+            label = CAPABILITY_LABELS.get(item.capability_key, item.capability_label)
+            if not any(label.casefold() in text for text in linked):
+                problems.append(f"untested_critical_without_interview={item.capability_key}")
+    else:
+        _count("work_environment_notes", narrative.work_environment_notes, 2, 4)
+        _count("support_suggestions", narrative.support_suggestions, 0, 3)
+        _count("strengths", narrative.strengths, 3, 6)
+        _count("areas_to_explore", narrative.areas_to_explore, 3, 6)
+        _count("interview_focus_areas", interviews, 4, 6)
+        coverage_keys = sorted(item.capability_key for item in coverage)
+        alignment_keys = sorted(item.capability_key for item in narrative.role_alignment)
+        if coverage_keys != alignment_keys:
+            problems.append(
+                "role_alignment must have one row per priority "
+                f"(coverage={coverage_keys}, alignment={alignment_keys})"
+            )
+    return problems, flag_mismatches
+
+
+def validate_tier(
+    narrative: ReportNarrative,
+    report_tier: ReportTier,
+    assessment_scores: list[dict[str, Any]] | None,
+) -> None:
+    """Raise when the narrative breaks a v6 tier check (treated as a schema failure).
+
+    Args:
+        narrative: Validated Gemini synthesis.
+        report_tier: ``essentials`` or ``full``.
+        assessment_scores: Server-computed score table sent to Gemini.
+
+    Raises:
+        JdScoringUnavailable: When any tier check fails.
+    """
+    problems, _ = _tier_problems(narrative, report_tier, assessment_scores)
+    if problems:
+        raise JdScoringUnavailable(f"report_synthesis_tier_check_failed: {'; '.join(problems)}")
+
+
+def correct_assessed_flags(
+    narrative: ReportNarrative,
+    assessment_scores: list[dict[str, Any]] | None,
+) -> None:
+    """Set each ``assessed`` flag from the mapping table (code is authoritative).
+
+    Args:
+        narrative: Synthesis to correct in place.
+        assessment_scores: Server-computed score table sent to Gemini.
+    """
+    assessed = assessed_capabilities(assessment_scores)
+    for item in narrative.priority_coverage:
+        item.assessed = item.capability_key in assessed
+
+
+def normalize_subscale_notes(
+    narrative: ReportNarrative,
+    report_tier: ReportTier,
+    assessment_scores: list[dict[str, Any]] | None,
+) -> None:
+    """Drop CogniCheck subscale notes; keep at most two per assessment on essentials.
+
+    Args:
+        narrative: Synthesis to trim in place.
+        report_tier: ``essentials`` or ``full``.
+        assessment_scores: Server-computed score table sent to Gemini.
+    """
+    instrument_by_key = {
+        str(row.get("assessment_key")): str(row.get("instrument") or "")
+        for row in assessment_scores or []
+    }
+    for item in narrative.competency_breakdown:
+        if instrument_by_key.get(item.assessment_key.strip()) == "cognicheck":
+            item.subscale_notes = []
+        elif report_tier == "essentials":
+            item.subscale_notes = item.subscale_notes[:2]
+
+
+def normalize_interview_focus(narrative: ReportNarrative) -> None:
+    """Drop interview items that repeat an earlier topic (v6: no two items on one topic).
+
+    Runs before the tier count check, so too few items left triggers the
+    normal retry.
+
+    Args:
+        narrative: Synthesis to de-duplicate in place.
+    """
+    seen: set[str] = set()
+    kept = []
+    for item in narrative.interview_focus_areas:
+        topic = " ".join(item.topic.casefold().split())
+        if topic in seen:
+            logger.warning("report_synthesis_duplicate_interview_topic topic=%s", item.topic)
+            continue
+        seen.add(topic)
+        kept.append(item)
+    narrative.interview_focus_areas = kept
+
+
+def apply_stored_corrections(
+    narrative: ReportNarrative,
+    *,
+    assessment_scores: list[dict[str, Any]] | None,
+    report_tier: ReportTier,
+    job_description: str = "",
+) -> ReportNarrative:
+    """Apply the code-side v6 corrections to a narrative read from storage.
+
+    Reports saved before a check existed get it on the next read, without a
+    new Gemini call. Schema validators (interview order, "Look for" strip)
+    already ran in ``model_validate``. Logged at INFO so page loads stay quiet.
+
+    Args:
+        narrative: Narrative just validated from ``candidate_evaluations``.
+        assessment_scores: ``prompt_assessments`` for the report's outcomes.
+        report_tier: ``essentials`` or ``full``.
+        job_description: HR text, for the rule-check skips.
+
+    Returns:
+        The same narrative, corrected in place.
+    """
+    normalize_interview_focus(narrative)
+    correct_alignment_labels(narrative, assessment_scores, log_level=logging.INFO)
+    apply_rule_fallbacks(
+        narrative, report_tier, job_description=job_description, log_level=logging.INFO
+    )
+    return narrative
 
 
 _ANSWER_KEY_FIELDS = frozenset({"correct_answer", "is_correct"})
@@ -1015,20 +1326,49 @@ def assert_no_answer_key_fields(obj: Any) -> None:
 def _parse_and_validate(
     raw: str,
     assessment_scores: list[dict[str, Any]] | None,
+    report_tier: ReportTier = "full",
+    *,
+    final: bool = False,
 ) -> ReportNarrative:
-    """Parse Gemini JSON and validate assessment/capability keys.
+    """Parse Gemini JSON and validate keys, tier rules and subscale notes.
 
     Word checks run separately so hard/watch retries can reuse a valid parse.
 
     Args:
         raw: Model completion text.
         assessment_scores: Server-computed score table sent to Gemini.
+        report_tier: ``essentials`` or ``full``.
+        final: Last schema attempt. Wrong ``assessed`` flags and alignment
+            labels more generous than v6 allows are then corrected in code
+            instead of failing the report, because code knows which
+            assessments were completed and what they show.
 
     Returns:
         Validated narrative (wording not yet checked).
     """
     narrative = parse_evaluation_json(raw)
     validate_narrative_keys(narrative, assessment_scores)
+    normalize_subscale_notes(narrative, report_tier, assessment_scores)
+    normalize_interview_focus(narrative)
+    if final:
+        correct_alignment_labels(narrative, assessment_scores)
+    problems, mismatches = _tier_problems(narrative, report_tier, assessment_scores)
+    if problems and final and mismatches:
+        logger.warning(
+            "report_synthesis_assessed_flags_corrected capabilities=%s", mismatches
+        )
+        correct_assessed_flags(narrative, assessment_scores)
+        problems, _ = _tier_problems(narrative, report_tier, assessment_scores)
+    generous = alignment_problems(narrative, assessment_scores)
+    if generous:
+        problems.append(
+            "alignment_too_generous="
+            + ",".join(f"{key}:{old}->{new}" for key, (old, new) in sorted(generous.items()))
+        )
+    if problems:
+        raise JdScoringUnavailable(
+            f"report_synthesis_tier_check_failed: {'; '.join(problems)}"
+        )
     return narrative
 
 
@@ -1059,15 +1399,23 @@ def score_against_jd_with_model(
     evidence: list[dict[str, Any]],
     assessment_scores: list[dict[str, Any]] | None = None,
     target_role: str = "",
+    report_tier: ReportTier = "full",
     complete: CompleteFn | None = None,
 ) -> tuple[ReportNarrative, str, dict[str, Any] | None]:
     """Generate the report synthesis and report which model produced it.
 
-    Retries once on parse/key failure. Hard-list wording retries up to twice
-    with a targeted rewrite instruction, then raises ``HeldForReviewError``
-    carrying the narrative with a placeholder executive summary. Watch-list
-    wording retries once (skipped when the word appears in the job
-    description); a remaining watch hit is accepted and logged.
+    Follows v6 section 9. A parse, key or tier-check failure retries once.
+    Wording is then checked in this order:
+
+    - Hard-list word: up to two targeted retries, then ``HeldForReviewError``.
+    - Flagged interview question: one targeted retry, then ``HeldForReviewError``.
+    - Watch-list word (skipped when the job description uses it): one targeted
+      retry, then the report is accepted and the match logged.
+    - Clear v6 rule breaks (``v6_rule_check``): one retry for all hits, then
+      code fixes what it safely can and the rest is accepted and logged.
+
+    A held narrative keeps its text and lists the affected sections in
+    ``held_sections``; renderers print the placeholder there.
 
     Args:
         job_description: JD text (or synthesized role brief).
@@ -1076,17 +1424,19 @@ def score_against_jd_with_model(
         evidence: Output of ``build_evidence``.
         assessment_scores: Output of ``prompt_assessments`` (server-computed).
         target_role: Role the candidate is assessed for.
+        report_tier: ``essentials`` (Plan A) or ``full`` (Plans B and C).
         complete: Optional completion stub (tests).
 
     Returns:
         Parsed synthesis, serving model name, and optional usage/cost dict.
 
     Raises:
-        HeldForReviewError: Hard-list wording after retries (payload kept).
-        JdScoringUnavailable: Persistent parse/key/provider failure.
+        HeldForReviewError: Hard-list word or flagged question after retries.
+        JdScoringUnavailable: Persistent parse/key/tier/provider failure.
     """
     assert_no_answer_key_fields(evidence)
     base_prompt = build_user_prompt(
+        report_tier=report_tier,
         target_role=target_role,
         job_description=job_description,
         candidate_name=candidate_name,
@@ -1103,7 +1453,9 @@ def score_against_jd_with_model(
     for attempt in range(2):
         try:
             raw, model, usage = _complete_once(completer, base_prompt)
-            narrative = _parse_and_validate(raw, assessment_scores)
+            narrative = _parse_and_validate(
+                raw, assessment_scores, report_tier, final=attempt == 1
+            )
             last_error = None
             break
         except (ValidationError, JdScoringUnavailable, json.JSONDecodeError) as exc:
@@ -1113,9 +1465,6 @@ def score_against_jd_with_model(
                 attempt + 1,
                 exc,
             )
-            if attempt == 0:
-                continue
-            break
     if narrative is None:
         assert last_error is not None
         if isinstance(last_error, ValidationError):
@@ -1124,96 +1473,112 @@ def score_against_jd_with_model(
             ) from last_error
         raise last_error
 
-    hard_retries = 0
-    watch_retries = 0
+    rule_retries = 0
+    watch_accepted = False
+    retries: dict[Severity, int] = {"hard": 0, "question": 0, "watch": 0}
+    limits: dict[Severity, int] = {
+        "hard": _HARD_WORD_RETRIES,
+        "question": _QUESTION_RETRIES,
+        "watch": _WATCH_WORD_RETRIES,
+    }
     while True:
         hits = find_wording_matches(
             narrative.model_dump(), job_description=job_description
-        )
-        hard_hits = [hit for hit in hits if hit.severity == "hard"]
-        watch_hits = [hit for hit in hits if hit.severity == "watch"]
+        ) + find_question_matches(narrative)
+        by_severity: dict[Severity, list[BannedMatch]] = {
+            severity: [hit for hit in hits if hit.severity == severity]
+            for severity in ("hard", "question", "watch")
+        }
+        if watch_accepted:
+            by_severity["watch"] = []
+        severity = next((sev for sev in ("hard", "question", "watch") if by_severity[sev]), None)
+        if severity is None:
+            rule_hits = find_rule_hits(narrative, job_description=job_description)
+            if not rule_hits:
+                return narrative, model, usage
+            for each_rule in rule_hits:
+                logger.warning(
+                    "report_synthesis_rule_match rule=%s field=%s match=%s context=%s",
+                    each_rule.rule,
+                    each_rule.field,
+                    each_rule.match,
+                    each_rule.context,
+                )
+            if rule_retries >= _RULE_RETRIES:
+                apply_rule_fallbacks(
+                    narrative, report_tier, job_description=job_description
+                )
+                return narrative, model, usage
+            rule_retries += 1
+            try:
+                raw, model, usage = _complete_once(
+                    completer, base_prompt + rule_retry_suffix(rule_hits)
+                )
+                narrative = _parse_and_validate(
+                    raw, assessment_scores, report_tier, final=True
+                )
+            except (
+                ValidationError,
+                JdScoringUnavailable,
+                json.JSONDecodeError,
+            ) as exc:
+                logger.warning(
+                    "report_synthesis_attempt_failed retry=%s severity=rule error=%s",
+                    rule_retries,
+                    exc,
+                )
+            continue
 
-        if hard_hits:
-            hit = hard_hits[0]
+        hit = by_severity[severity][0]
+        for each in by_severity[severity]:
             logger.warning(
-                "report_synthesis_attempt_failed attempt=%s error=%s "
-                "field=%s match=%s context=%s",
-                hard_retries + 1,
-                BANNED_LANGUAGE_ERROR,
-                hit.field,
-                hit.match,
-                hit.context,
+                "report_synthesis_wording_match severity=%s field=%s match=%s context=%s",
+                each.severity,
+                each.field,
+                each.match,
+                each.context,
             )
-            if hard_retries < _HARD_WORD_RETRIES:
-                hard_retries += 1
-                try:
-                    raw, model, usage = _complete_once(
-                        completer, base_prompt + _wording_retry_suffix(hit)
-                    )
-                    narrative = _parse_and_validate(raw, assessment_scores)
-                except (
-                    ValidationError,
-                    JdScoringUnavailable,
-                    json.JSONDecodeError,
-                ) as exc:
-                    logger.warning(
-                        "report_synthesis_attempt_failed attempt=%s error=%s",
-                        hard_retries + 1,
-                        exc,
-                    )
-                    last_error = exc
-                continue
-            held = narrative.model_copy(
-                update={"executive_summary": HELD_EXECUTIVE_SUMMARY}
-            )
-            raise HeldForReviewError(
-                held, hard_hits, model=model, usage=usage
-            )
+        if retries[severity] < limits[severity]:
+            retries[severity] += 1
+            try:
+                raw, model, usage = _complete_once(
+                    completer, base_prompt + _wording_retry_suffix(hit)
+                )
+                narrative = _parse_and_validate(
+                    raw, assessment_scores, report_tier, final=True
+                )
+            except (
+                ValidationError,
+                JdScoringUnavailable,
+                json.JSONDecodeError,
+            ) as exc:
+                # Keep the previous valid narrative and re-check it; a failed
+                # rewrite still counts against this severity's retry budget.
+                logger.warning(
+                    "report_synthesis_attempt_failed retry=%s severity=%s error=%s",
+                    retries[severity],
+                    severity,
+                    exc,
+                )
+            continue
 
-        if watch_hits:
-            hit = watch_hits[0]
-            logger.warning(
-                "report_synthesis_watch_word field=%s match=%s context=%s",
-                hit.field,
-                hit.match,
-                hit.context,
-            )
-            if watch_retries < _WATCH_WORD_RETRIES:
-                watch_retries += 1
-                try:
-                    raw, model, usage = _complete_once(
-                        completer, base_prompt + _wording_retry_suffix(hit)
-                    )
-                    narrative = _parse_and_validate(raw, assessment_scores)
-                except (
-                    ValidationError,
-                    JdScoringUnavailable,
-                    json.JSONDecodeError,
-                ) as exc:
-                    logger.warning(
-                        "report_synthesis_attempt_failed attempt=%s error=%s",
-                        watch_retries + 1,
-                        exc,
-                    )
-                    logger.warning(
-                        "report_synthesis_watch_word_accepted field=%s match=%s "
-                        "context=%s",
-                        hit.field,
-                        hit.match,
-                        hit.context,
-                    )
-                    # Keep the prior narrative rather than failing the report.
-                    return narrative, model, usage
-                continue
+        if severity == "watch":
+            # A watch-list word never blocks a report (v6 section 5).
             logger.warning(
                 "report_synthesis_watch_word_accepted field=%s match=%s context=%s",
                 hit.field,
                 hit.match,
                 hit.context,
             )
-            return narrative, model, usage
+            watch_accepted = True
+            continue
 
-        return narrative, model, usage
+        blocking = by_severity["hard"] + by_severity["question"]
+        apply_rule_fallbacks(narrative, report_tier, job_description=job_description)
+        held = narrative.model_copy(
+            update={"held_sections": held_sections_for(blocking)}
+        )
+        raise HeldForReviewError(held, blocking, model=model, usage=usage)
 
 
 def score_against_jd(
@@ -1224,6 +1589,7 @@ def score_against_jd(
     evidence: list[dict[str, Any]],
     assessment_scores: list[dict[str, Any]] | None = None,
     target_role: str = "",
+    report_tier: ReportTier = "full",
     complete: CompleteFn | None = None,
 ) -> ReportNarrative:
     """Generate the report synthesis.
@@ -1235,6 +1601,7 @@ def score_against_jd(
         evidence: Output of ``build_evidence``.
         assessment_scores: Output of ``prompt_assessments`` (server-computed).
         target_role: Role the candidate is assessed for.
+        report_tier: ``essentials`` or ``full``.
         complete: Optional completion stub (tests).
 
     Returns:
@@ -1247,6 +1614,7 @@ def score_against_jd(
         evidence=evidence,
         assessment_scores=assessment_scores,
         target_role=target_role,
+        report_tier=report_tier,
         complete=complete,
     )
     return synthesis
@@ -1282,7 +1650,7 @@ class JdScoringService:
         if not jd or not outcomes:
             return CachedSynthesis(None, "skipped", needs_refresh=False)
 
-        digest = synthesis_cache_key(jd, outcomes)
+        digest = synthesis_cache_key(jd, outcomes, report_tier_for_package(package))
         row = (
             await session.execute(
                 select(CandidateEvaluation).where(
@@ -1300,6 +1668,12 @@ class JdScoringService:
             except ValidationError:
                 logger.warning("jd_scoring_cache_invalid candidate_id=%s", candidate.id)
                 return CachedSynthesis(None, "stale", needs_refresh=True)
+            apply_stored_corrections(
+                narrative,
+                assessment_scores=prompt_assessments(outcomes),
+                report_tier=report_tier_for_package(package),
+                job_description=jd,
+            )
             status = getattr(row, "status", None) or EVAL_STATUS_OK
             if status == EVAL_STATUS_HELD:
                 # Do not auto-retry held reports on reopen; only regenerate when
@@ -1371,7 +1745,7 @@ class JdScoringService:
         )
         if not outcomes:
             return None
-        return synthesis_cache_key(jd, outcomes)
+        return synthesis_cache_key(jd, outcomes, report_tier_for_package(package))
 
     @staticmethod
     async def get_or_evaluate(
@@ -1427,7 +1801,8 @@ class JdScoringService:
         if not outcomes:
             logger.info("jd_scoring_skipped_no_completed candidate_id=%s", candidate.id)
             return None, "skipped"
-        digest = synthesis_cache_key(jd, outcomes)
+        report_tier = report_tier_for_package(package)
+        digest = synthesis_cache_key(jd, outcomes, report_tier)
         cached = await JdScoringService._read_readable(session, candidate.id, digest)
         if cached is not None:
             return cached
@@ -1514,6 +1889,7 @@ class JdScoringService:
                         evidence=evidence,
                         assessment_scores=assessment_scores,
                         target_role=target_role,
+                        report_tier=report_tier,
                         complete=counter,
                     ),
                     timeout=deadline,
@@ -1536,11 +1912,14 @@ class JdScoringService:
                 return None, "failed"
             except HeldForReviewError as exc:
                 hit = exc.details[0] if exc.details else None
+                # Alerts the MindQ team (error-level log); the report shows the
+                # rest of the narrative with placeholders in the held sections.
                 logger.error(
                     "report_synthesis_held_for_review candidate_id=%s error=%s "
-                    "field=%s match=%s context=%s",
+                    "sections=%s field=%s match=%s context=%s",
                     candidate_id,
                     exc,
+                    exc.narrative.held_sections,
                     getattr(hit, "field", None),
                     getattr(hit, "match", None),
                     getattr(hit, "context", None),

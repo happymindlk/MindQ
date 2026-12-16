@@ -22,7 +22,7 @@ from app.schemas.mindq_report import MindQReportResponse
 
 # Bump to invalidate every cached PDF when rendering changes outside the template
 # (WeasyPrint upgrade, fonts, ReportService context).
-RENDER_VERSION = "3"
+RENDER_VERSION = "5"
 
 _TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "templates" / "report.html"
 
@@ -33,6 +33,7 @@ NARRATIVE_FIELDS: frozenset[str] = frozenset(
         "headline",
         "key_takeaways",
         "executive_summary",
+        "priority_coverage",
         "role_alignment",
         "strengths",
         "areas_to_explore",
@@ -42,6 +43,7 @@ NARRATIVE_FIELDS: frozenset[str] = frozenset(
         "support_suggestions",
         "reliability_notes",
         "category_summaries",
+        "held_sections",
     }
 )
 

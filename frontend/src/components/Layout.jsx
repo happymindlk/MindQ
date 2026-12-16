@@ -118,11 +118,11 @@ export default function Layout() {
 
   return (
     <ToastProvider>
-      <div className="min-h-screen bg-canvas flex text-foreground">
+      <div className="min-h-screen bg-canvas flex text-foreground print:block print:min-h-0 print:bg-white">
         {sidebarOpen && (
           <button
             type="button"
-            className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+            className="fixed inset-0 z-40 bg-black/40 lg:hidden print:hidden"
             aria-label="Close navigation"
             onClick={() => setSidebarOpen(false)}
           />
@@ -134,7 +134,7 @@ export default function Layout() {
           className={`
             fixed inset-y-0 left-0 z-50 w-56 shrink-0 bg-surface border-r border-border
             transform transition-transform duration-200 lg:translate-x-0
-            lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto
+            lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto print:hidden
             ${sidebarOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'}
           `}
         >
@@ -176,8 +176,8 @@ export default function Layout() {
           </nav>
         </aside>
 
-        <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-          <header className="h-12 flex items-center justify-between gap-3 px-3 sm:px-4 border-b border-border bg-surface z-30 sticky top-0">
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden print:block print:overflow-visible">
+          <header className="h-12 flex items-center justify-between gap-3 px-3 sm:px-4 border-b border-border bg-surface z-30 sticky top-0 print:hidden">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
@@ -204,7 +204,7 @@ export default function Layout() {
             </div>
           </header>
 
-          <main className="flex-1 overflow-y-auto p-3 sm:p-4">
+          <main className="flex-1 overflow-y-auto p-3 sm:p-4 print:overflow-visible print:p-0">
             <RouteErrorBoundary>
               <KeepAliveOutlet patterns={ADMIN_KEEP_PATTERNS} />
             </RouteErrorBoundary>

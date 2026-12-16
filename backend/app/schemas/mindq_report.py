@@ -14,6 +14,7 @@ from app.schemas.jd_evaluation import (
     Confidence,
     Importance,
 )
+from app.services.report_tier import ReportTier
 
 ReportCategory = Literal["Cognitive", "Personality", "Behavioral", "Technical"]
 # ``pending``: package not finished, so scores are withheld and no narrative is due.
@@ -28,7 +29,10 @@ ReportStatus = Literal["generating", "ready", "failed"]
 
 # Bump when report assembly changes so stored ``candidate_reports`` snapshots
 # rebuild live. v2: fully answered auto-submits are no longer "Timed Out".
-REPORT_SNAPSHOT_SCHEMA = 2
+# v3: prompt v6 (report tier, priority coverage, structured interview items,
+# held sections). v4: stored narratives get the v6 follow-up corrections on
+# read (interview order, "Look for" strip, alignment labels, rule fallbacks).
+REPORT_SNAPSHOT_SCHEMA = 4
 
 _READY_SYNTHESIS: frozenset[str] = frozenset({"ok", "skipped", "held_for_review"})
 
@@ -118,6 +122,25 @@ class RoleAlignmentReportItem(BaseModel):
     evidence: str
 
 
+class PriorityCoverageReportItem(BaseModel):
+    """Whether a completed assessment informs one job priority (v6, both tiers)."""
+
+    capability_key: CapabilityKey
+    capability_label: str
+    importance: Importance
+    assessed: bool
+
+
+class InterviewFocusReportItem(BaseModel):
+    """One concrete interview focus area (v6)."""
+
+    topic: str
+    linked_to: str
+    why: str
+    questions: list[str] = Field(default_factory=list)
+    listen_for: str
+
+
 class ReportCustomQuestion(BaseModel):
     """Sanitized technical item evaluation (no answer keys)."""
 
@@ -134,7 +157,7 @@ class ReportCustomQuestion(BaseModel):
 
 
 class MindQReport(BaseModel):
-    """Core MindQ Report content (synthesis v5 narrative + scored modules).
+    """Core MindQ Report content (synthesis v6 narrative + scored modules).
 
     ``category_averages`` is always null (Scoring Spec v2 forbids unlike-test
     pillar averages). Clients hide the dashboard cards when this is empty.
@@ -144,20 +167,26 @@ class MindQReport(BaseModel):
     candidate_email: str
     target_role: str
     total_assessments_completed: int = Field(ge=0)
+    # ``essentials`` (Plan A) or ``full`` (Plans B and C), from the package plan.
+    report_tier: ReportTier = "full"
     category_averages: dict[ReportCategory, float] | None = None
     headline: str = ""
     key_takeaways: list[str] = Field(default_factory=list)
     executive_summary: str
+    priority_coverage: list[PriorityCoverageReportItem] = Field(default_factory=list)
     role_alignment: list[RoleAlignmentReportItem] = Field(default_factory=list)
     strengths: list[str] = Field(default_factory=list)
     areas_to_explore: list[str] = Field(default_factory=list)
     work_environment_notes: list[str] = Field(default_factory=list)
-    interview_focus_areas: list[str] = Field(default_factory=list)
+    interview_focus_areas: list[InterviewFocusReportItem] = Field(default_factory=list)
     verify_separately: list[str] = Field(default_factory=list)
     support_suggestions: list[str] = Field(default_factory=list)
     reliability_notes: list[str] = Field(default_factory=list)
     competency_breakdown: list[AssessmentBreakdownItem] = Field(default_factory=list)
     category_summaries: list[CategorySummaryItem] = Field(default_factory=list)
+    # Sections held for MindQ review (content withheld); renderers print the
+    # "being prepared" placeholder in their place.
+    held_sections: list[str] = Field(default_factory=list)
 
 
 class MindQReportResponse(MindQReport):
@@ -234,4 +263,51 @@ def role_alignment_for_report(items: list[Any] | None) -> list[RoleAlignmentRepo
                 evidence=data["evidence"],
             )
         )
+    return out
+
+
+def priority_coverage_for_report(items: list[Any] | None) -> list[PriorityCoverageReportItem]:
+    """Map Gemini priority_coverage rows onto the HTTP report shape.
+
+    Args:
+        items: ``ReportNarrative.priority_coverage`` rows (or None).
+
+    Returns:
+        Valid rows only; anything that is not a coverage object is dropped.
+    """
+    out: list[PriorityCoverageReportItem] = []
+    for item in items or []:
+        data = item.model_dump() if hasattr(item, "model_dump") else item
+        if not isinstance(data, dict):
+            continue
+        try:
+            out.append(PriorityCoverageReportItem.model_validate(data))
+        except ValueError:
+            continue
+    return out
+
+
+def interview_focus_for_report(items: list[Any] | None) -> list[InterviewFocusReportItem]:
+    """Map Gemini interview focus items onto the HTTP report shape.
+
+    Plain strings (the pre-v6 shape) are dropped, so a stale payload can never
+    render as a v6 interview card.
+
+    Args:
+        items: ``ReportNarrative.interview_focus_areas`` rows (or None).
+
+    Returns:
+        Structured items with at least a topic and one question.
+    """
+    out: list[InterviewFocusReportItem] = []
+    for item in items or []:
+        data = item.model_dump() if hasattr(item, "model_dump") else item
+        if not isinstance(data, dict):
+            continue
+        try:
+            parsed = InterviewFocusReportItem.model_validate(data)
+        except ValueError:
+            continue
+        if parsed.topic.strip() and any(q.strip() for q in parsed.questions):
+            out.append(parsed)
     return out

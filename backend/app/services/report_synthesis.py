@@ -151,7 +151,7 @@ class ModuleOutcome:
 
 
 def map_instrument_for_prompt(instrument: str | None, category: CategoryKey) -> str | None:
-    """Map internal instrument IDs to the Gemini v5 keys.
+    """Map internal instrument IDs to the Gemini v6 prompt keys.
 
     Args:
         instrument: Value from ``score_details.instrument``.
@@ -953,7 +953,7 @@ def prompt_assessments(outcomes: Iterable[ModuleOutcome]) -> list[dict[str, Any]
     """Score table handed to Gemini (only scored, completed assessments).
 
     CogniCheck rows carry the total only (empty subscales). Timing fields are
-    never included. Instrument IDs are mapped to the v5 prompt vocabulary.
+    never included. Instrument IDs are mapped to the v6 prompt vocabulary.
 
     Args:
         outcomes: Completed module outcomes.
