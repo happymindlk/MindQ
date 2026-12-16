@@ -138,17 +138,22 @@ export const REPORT_CSS = `
 .mq-fallback { color: ${C.muted}; font-style: italic; }
 
 /* ── Role alignment ───────────────────────────────────── */
-.mq-align-table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+.mq-align-table { width: 100%; border-collapse: collapse; font-size: 9.5pt; table-layout: fixed; }
 .mq-align-table th, .mq-align-table td {
   padding: 8px 8px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid ${C.line};
 }
 .mq-align-table thead th {
-  padding-top: 0; font-size: 7.5pt; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
-  color: ${C.muted};
+  padding-top: 0; font-size: 7pt; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: ${C.muted}; white-space: nowrap;
 }
-.mq-align-capability { width: 28%; color: ${C.ink}; font-weight: 600; }
-.mq-align-importance { width: 12%; color: ${C.muted}; }
-.mq-align-table td:nth-child(3) { width: 24%; }
+/* Column widths from the layout PDF, set on <col> so fixed layout uses them. */
+.mq-align-col-capability { width: 30%; }
+.mq-align-col-importance { width: 11%; }
+.mq-align-col-result { width: 24%; }
+.mq-align-col-evidence { width: 35%; }
+.mq-align-table th, .mq-align-table td { overflow-wrap: break-word; }
+.mq-align-capability { color: ${C.ink}; font-weight: 600; }
+.mq-align-importance { color: ${C.muted}; }
 .mq-align-evidence { color: ${C.body}; }
 .mq-align-row { break-inside: avoid; page-break-inside: avoid; }
 .mq-align-label {
@@ -298,8 +303,7 @@ export const REPORT_CSS = `
 .mq-sr-risks { background: ${C.coralTint}; }
 .mq-list { margin: 0; padding-left: 1.1rem; list-style-type: disc; list-style-position: outside; }
 .mq-list li { display: list-item; margin-bottom: 4px; color: ${C.body}; }
-.mq-sr-strengths .mq-list li::marker { color: ${C.violet}; }
-.mq-sr-risks .mq-list li::marker { color: ${C.coral}; }
+.mq-sr-strengths .mq-list li::marker, .mq-sr-risks .mq-list li::marker { color: ${C.ink}; font-size: 1.3em; line-height: 1; }
 .mq-interview-focus .mq-list li::marker, .mq-verify .mq-list li::marker { color: ${C.violet}; }
 
 .mq-responsible-use {
@@ -347,7 +351,7 @@ export const REPORT_CSS = `
   border-top: 1px solid ${C.line}; background: #ffffff;
 }
 .mq-footer-notes { display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: 100%; }
-.mq-footer-text { font-size: 7.4pt; line-height: 1.45; color: ${C.muted}; text-wrap: pretty; }
+.mq-footer-text { font-size: 6.2pt; line-height: 1.35; color: ${C.muted}; text-wrap: pretty; }
 .mq-footer-disclaimer { color: ${C.body}; font-weight: 600; }
 .mq-entity { white-space: nowrap; }
 .mq-brand { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }

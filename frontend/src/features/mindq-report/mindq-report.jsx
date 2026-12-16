@@ -535,6 +535,12 @@ function CategoryBreakdown({ group, narrativeLoading = false }) {
 function RoleAlignmentTable({ rows }) {
   return (
     <table className="mq-align-table">
+      <colgroup>
+        <col className="mq-align-col-capability" />
+        <col className="mq-align-col-importance" />
+        <col className="mq-align-col-result" />
+        <col className="mq-align-col-evidence" />
+      </colgroup>
       <thead>
         <tr>
           <th scope="col">Capability</th>
@@ -550,7 +556,7 @@ function RoleAlignmentTable({ rows }) {
               {row.label}
             </th>
             <td className="mq-align-importance">{row.importanceLabel}</td>
-            <td>
+            <td className="mq-align-result">
               <span className={`mq-align-label mq-align-${row.alignment}`}>{row.alignmentLabel}</span>
               {row.confidenceLabel && <span className="mq-align-confidence">{row.confidenceLabel}</span>}
             </td>

@@ -78,6 +78,23 @@ describe('report print stylesheet (A4)', () => {
     expect(css).not.toContain('.mq-badge');
   });
 
+  it('sizes role alignment columns like the layout PDF through <col> widths', () => {
+    expect(selectorsWith(css, 'table-layout: fixed')).toContain('.mq-align-table');
+    const widths = { capability: 30, importance: 11, result: 24, evidence: 35 };
+    for (const [name, percent] of Object.entries(widths)) {
+      expect(selectorsWith(css, `width: ${percent}%`)).toContain(`.mq-align-col-${name}`);
+    }
+    expect(Object.values(widths).reduce((a, b) => a + b, 0)).toBe(100);
+  });
+
+  it('matches the layout notes, footer and Strengths/Areas bullets', () => {
+    expect(selectorsWith(css, 'font-style: italic')).toContain('.mq-note');
+    expect(selectorsWith(css, 'font-size: 6.2pt')).toContain('.mq-footer-text');
+    const ink = selectorsWith(css, 'color: #1F1B3A');
+    expect(ink).toContain('.mq-sr-strengths .mq-list li::marker');
+    expect(ink).toContain('.mq-sr-risks .mq-list li::marker');
+  });
+
   it('lets the results section flow on from page 1 instead of forcing a page break', () => {
     expect(selectorsWith(printBlock, 'break-before: page')).not.toContain('.mindq-report .mq-results');
   });
