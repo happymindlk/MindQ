@@ -87,6 +87,12 @@ describe('report print stylesheet (A4)', () => {
     expect(Object.values(widths).reduce((a, b) => a + b, 0)).toBe(100);
   });
 
+  it('wraps the alignment label inside its column instead of spilling into Evidence', () => {
+    expect(selectorsWith(css, 'white-space: normal')).toContain('.mq-align-label');
+    expect(selectorsWith(css, 'max-width: 100%')).toContain('.mq-align-label');
+    expect(selectorsWith(css, 'white-space: nowrap')).not.toContain('.mq-align-label');
+  });
+
   it('matches the layout notes, footer and Strengths/Areas bullets', () => {
     expect(selectorsWith(css, 'font-style: italic')).toContain('.mq-note');
     expect(selectorsWith(css, 'font-size: 6.2pt')).toContain('.mq-footer-text');

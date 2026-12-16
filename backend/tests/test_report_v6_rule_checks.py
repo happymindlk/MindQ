@@ -349,3 +349,9 @@ def test_strengths_and_areas_use_dark_disc_bullets():
     assert "list-style-type: disc" in _rule_body(css, ".mq-list")
     for selector in (".mq-sr-strengths .mq-list li::marker", ".mq-sr-risks .mq-list li::marker"):
         assert "color: #1F1B3A" in _rule_body(css, selector)
+
+
+def test_alignment_label_wraps_inside_its_column():
+    body = _rule_body(_css(), ".mq-align-label")
+    assert "white-space: normal" in body and "max-width: 100%" in body
+    assert "nowrap" not in body

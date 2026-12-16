@@ -255,13 +255,19 @@
         .mq-align-col-evidence { width: 35%; }
         .mq-align-capability { color: #1F1B3A; font-weight: 600; }
         .mq-align-importance { color: #6E6A86; }
+        /* The label wraps inside its column: "Results show less alignment"
+           is wider than the 24% column and must not spill into Evidence. */
         .mq-align-label {
             display: inline-block;
+            max-width: 100%;
+            box-sizing: border-box;
             padding: 2px 8px;
-            border-radius: 999px;
+            border-radius: 10px;
             font-size: 8.5pt;
+            line-height: 1.35;
             font-weight: 600;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: break-word;
             border: 1px solid transparent;
         }
         .mq-align-results_strongly_align { background: #5B33C9; color: #ffffff; }

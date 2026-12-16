@@ -156,9 +156,11 @@ export const REPORT_CSS = `
 .mq-align-importance { color: ${C.muted}; }
 .mq-align-evidence { color: ${C.body}; }
 .mq-align-row { break-inside: avoid; page-break-inside: avoid; }
+/* Wraps inside its column: "Results show less alignment" is wider than the column. */
 .mq-align-label {
-  display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 8.5pt; font-weight: 600;
-  white-space: nowrap; border: 1px solid transparent;
+  display: inline-block; max-width: 100%; box-sizing: border-box; padding: 3px 9px; border-radius: 10px;
+  font-size: 8.5pt; line-height: 1.35; font-weight: 600; white-space: normal; overflow-wrap: break-word;
+  border: 1px solid transparent;
 }
 .mq-align-results_strongly_align { background: ${C.alignStrong}; color: #ffffff; }
 .mq-align-results_partly_align { background: ${C.alignPartly}; color: #ffffff; }
