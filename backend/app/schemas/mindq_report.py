@@ -30,8 +30,9 @@ ReportStatus = Literal["generating", "ready", "failed"]
 # Bump when report assembly changes so stored ``candidate_reports`` snapshots
 # rebuild live. v2: fully answered auto-submits are no longer "Timed Out".
 # v3: prompt v6 (report tier, priority coverage, structured interview items,
-# held sections).
-REPORT_SNAPSHOT_SCHEMA = 3
+# held sections). v4: stored narratives get the v6 follow-up corrections on
+# read (interview order, "Look for" strip, alignment labels, rule fallbacks).
+REPORT_SNAPSHOT_SCHEMA = 4
 
 _READY_SYNTHESIS: frozenset[str] = frozenset({"ok", "skipped", "held_for_review"})
 

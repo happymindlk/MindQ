@@ -24,18 +24,18 @@
             margin: 14mm 16mm 30mm 16mm;
             @bottom-left {
                 content: element(mqfooter);
-                width: 152mm;
+                width: 162mm;
                 vertical-align: top;
                 padding-top: 3mm;
             }
             @bottom-right {
                 content: "Page " counter(page) " of " counter(pages);
-                width: 26mm;
+                width: 16mm;
                 vertical-align: top;
                 padding-top: 3.6mm;
                 text-align: right;
                 font-family: "Bricolage Grotesque", sans-serif;
-                font-size: 7.4pt;
+                font-size: 6.2pt;
                 color: #6E6A86;
             }
         }
@@ -93,10 +93,10 @@
         .mq-footer-table { width: 100%; border-collapse: collapse; }
         .mq-footer-table td { vertical-align: top; padding: 0; }
         .mq-footer-brand { width: 8mm; padding-right: 3mm !important; }
-        .mq-footer-brand img { height: 5.5mm; width: auto; display: block; }
+        .mq-footer-brand img { height: 5mm; width: auto; display: block; }
         .mq-footer-text {
-            font-size: 7.4pt;
-            line-height: 1.4;
+            font-size: 6.2pt;
+            line-height: 1.35;
             color: #6E6A86;
             margin: 0 0 1mm 0;
         }
@@ -239,16 +239,22 @@
         }
         .mq-align-table thead th {
             padding-top: 0;
-            font-size: 7.5pt;
+            font-size: 7pt;
             font-weight: 600;
-            letter-spacing: 0.1em;
+            letter-spacing: 0.06em;
             text-transform: uppercase;
             color: #6E6A86;
+            white-space: nowrap;
         }
         .mq-align-table tr { page-break-inside: avoid; break-inside: avoid; }
-        .mq-align-capability { width: 28%; color: #1F1B3A; font-weight: 600; }
-        .mq-align-importance { width: 12%; color: #6E6A86; }
-        .mq-align-result { width: 24%; }
+        /* Fixed layout takes column widths from the <col> elements (layout
+           PDF: capability 30%, importance 11%, results 24%, evidence 35%). */
+        .mq-align-col-capability { width: 30%; }
+        .mq-align-col-importance { width: 11%; }
+        .mq-align-col-result { width: 24%; }
+        .mq-align-col-evidence { width: 35%; }
+        .mq-align-capability { color: #1F1B3A; font-weight: 600; }
+        .mq-align-importance { color: #6E6A86; }
         .mq-align-label {
             display: inline-block;
             padding: 2px 8px;
@@ -383,8 +389,8 @@
         .mq-sr-risks { background: #FFF1F3; }
         .mq-list { margin: 0; padding-left: 1.1em; list-style-type: disc; }
         .mq-list li { margin-bottom: 3px; }
-        .mq-sr-risks .mq-list li::marker { color: #FB7D8B; }
         .mq-sr-strengths .mq-list li::marker,
+        .mq-sr-risks .mq-list li::marker { color: #1F1B3A; font-size: 1.3em; line-height: 1; }
         .mq-interview-focus .mq-list li::marker,
         .mq-verify .mq-list li::marker { color: #7449E0; }
         .mq-responsible-use {
@@ -678,6 +684,12 @@
         <p class="mq-fallback">{{ copy.held_section }}</p>
         {% elif view.role_alignment %}
         <table class="mq-align-table">
+            <colgroup>
+                <col class="mq-align-col-capability" />
+                <col class="mq-align-col-importance" />
+                <col class="mq-align-col-result" />
+                <col class="mq-align-col-evidence" />
+            </colgroup>
             <thead>
                 <tr>
                     <th scope="col">Capability</th>
@@ -697,7 +709,7 @@
                         <span class="mq-align-confidence">{{ row.confidence_label }}</span>
                         {% endif %}
                     </td>
-                    <td>{{ row.evidence }}</td>
+                    <td class="mq-align-evidence">{{ row.evidence }}</td>
                 </tr>
                 {% endfor %}
             </tbody>

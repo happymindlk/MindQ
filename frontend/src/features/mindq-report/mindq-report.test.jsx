@@ -796,6 +796,17 @@ describe('MindQReport design-guide layout', () => {
     expect(container.textContent).not.toContain('Broken');
   });
 
+  it('gives the role alignment table the layout column widths', () => {
+    const { container } = render(<MindQReport data={NARRATIVE} />);
+    const cols = [...container.querySelectorAll('.mq-align-table > colgroup > col')];
+    expect(cols.map((col) => col.className)).toEqual([
+      'mq-align-col-capability',
+      'mq-align-col-importance',
+      'mq-align-col-result',
+      'mq-align-col-evidence',
+    ]);
+  });
+
   it('renders interview focus areas, verify separately and the responsible-use box', () => {
     render(<MindQReport data={NARRATIVE} />);
     const focus = screen.getByRole('region', { name: 'Interview focus areas' });

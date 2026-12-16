@@ -461,7 +461,7 @@ def test_watch_list_retries_once_then_accepts(caplog):
     watch = {
         **VALID_SYNTHESIS,
         "executive_summary": (
-            "The candidate demonstrates strong emotional intelligence when handling "
+            "The candidate tends to show strong emotional intelligence when handling "
             "stakeholder conflict under pressure."
         ),
     }
