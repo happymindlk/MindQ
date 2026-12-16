@@ -13,6 +13,18 @@ from app.services import background
 from app.services.report_pdf import RenderedReport, render_report
 
 
+@pytest.fixture(autouse=True)
+def _plan_b_package(monkeypatch):
+    """Snapshots are served only when their tier matches the package plan."""
+
+    async def load(_db, _candidate):
+        return candidate_reports.ReportContext(
+            package=SimpleNamespace(report_plan="B"), corporate=None
+        )
+
+    monkeypatch.setattr(candidate_reports, "_load_report_context", load)
+
+
 def _report(candidate_id, **overrides) -> MindQReportResponse:
     base = dict(
         candidate_id=candidate_id,
