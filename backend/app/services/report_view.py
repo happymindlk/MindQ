@@ -69,14 +69,6 @@ COVERAGE_NOTE = (
 # v6 section 9.2: printed in place of a section held for MindQ review.
 HELD_SECTION_TEXT = "This section is being prepared by the MindQ team"
 TIER_LABELS: dict[str, str] = {"essentials": "Essentials report", "full": "Full report"}
-# Section badges shown in the layout designs (v6 changes).
-SECTION_BADGES: dict[str, str] = {
-    "priority_coverage": "New",
-    "work_environment_notes": "New",
-    "support_suggestions": "New",
-    "reliability_notes": "New",
-    "interview_focus_areas": "Updated",
-}
 
 
 def as_number(value: Any) -> float | None:

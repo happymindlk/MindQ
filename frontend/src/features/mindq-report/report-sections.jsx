@@ -1,5 +1,5 @@
 import React from 'react';
-import { HELD_SECTION_TEXT, SECTION_BADGES } from './report-copy';
+import { HELD_SECTION_TEXT } from './report-copy';
 
 /**
  * Sections added by the MindQ report prompt v6: priority coverage (Essentials),
@@ -15,12 +15,11 @@ const KEEP_TOGETHER = 'break-inside-avoid print:break-inside-avoid print:break-a
  * @typedef {import('./report-v6-data').InterviewItem} InterviewItem
  */
 
-/** @param {{ children: React.ReactNode, badge?: string | null, className?: string }} props */
-export function SectionTitle({ children, badge = null, className = '' }) {
+/** @param {{ children: React.ReactNode, className?: string }} props */
+export function SectionTitle({ children, className = '' }) {
   return (
     <h2 className={`mq-section-title ${className}`.trim()}>
       {children}
-      {badge && <span className="mq-badge">{badge}</span>}
     </h2>
   );
 }
@@ -94,13 +93,17 @@ export function InterviewFocusCards({ items }) {
  * A titled bullet section (work environment, support, verify, reliability).
  * Renders nothing when empty and not held.
  *
- * @param {{ title: string, items: string[], held?: boolean, badgeKey?: string | null, className: string }} props
+ * The section itself may break across A4 pages between bullets: each bullet
+ * stays whole (`li` break-inside avoid) and the title stays with the first
+ * bullet (`.mq-section-title` break-after avoid).
+ *
+ * @param {{ title: string, items: string[], held?: boolean, className: string }} props
  */
-export function DotListSection({ title, items, held = false, badgeKey = null, className }) {
+export function DotListSection({ title, items, held = false, className }) {
   if (!held && items.length === 0) return null;
   return (
-    <section className={`mq-block ${className} ${KEEP_TOGETHER}`} aria-label={title} data-pdf-block>
-      <SectionTitle badge={badgeKey ? SECTION_BADGES[badgeKey] : null}>{title}</SectionTitle>
+    <section className={`mq-block mq-dot-section ${className}`} aria-label={title}>
+      <SectionTitle>{title}</SectionTitle>
       {held ? (
         <HeldSection />
       ) : (

@@ -16,7 +16,6 @@ import {
   REPORT_TITLE,
   RESPONSIBLE_USE_STATEMENT,
   ROLE_ALIGNMENT_EMPTY,
-  SECTION_BADGES,
   SECTION_TITLES,
   TIER_LABELS,
 } from './report-copy';
@@ -715,7 +714,7 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
               className="mq-block mq-priority-coverage"
               aria-label={SECTION_TITLES.priorityCoverage}
             >
-              <SectionTitle badge={SECTION_BADGES.priorityCoverage} className={KEEP_TOGETHER}>
+              <SectionTitle className={KEEP_TOGETHER}>
                 {SECTION_TITLES.priorityCoverage}
               </SectionTitle>
               {held('priority_coverage') ? (
@@ -885,13 +884,12 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
             title={SECTION_TITLES.workEnvironment}
             items={vm.workEnvironment}
             held={!essentials && held('work_environment_notes')}
-            badgeKey="workEnvironment"
             className="mq-work-environment"
           />
 
           {showInterviewFocus && (
             <section className="mq-section mq-interview-focus" aria-label={SECTION_TITLES.interviewFocus}>
-              <SectionTitle badge={SECTION_BADGES.interviewFocus} className={KEEP_TOGETHER}>
+              <SectionTitle className={KEEP_TOGETHER}>
                 {SECTION_TITLES.interviewFocus}
               </SectionTitle>
               {held('interview_focus_areas') ? (
@@ -911,7 +909,6 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
             title={SECTION_TITLES.supportSuggestions}
             items={vm.supportSuggestions}
             held={!essentials && held('support_suggestions')}
-            badgeKey="supportSuggestions"
             className="mq-support"
           />
 
@@ -926,7 +923,6 @@ export default function MindQReport({ data, logoSrc, narrativeLoading = false })
             title={SECTION_TITLES.reliabilityNotes}
             items={vm.reliabilityNotes}
             held={held('reliability_notes')}
-            badgeKey="reliabilityNotes"
             className="mq-reliability"
           />
 

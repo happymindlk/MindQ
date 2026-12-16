@@ -41,15 +41,6 @@ export const TIER_LABELS = Object.freeze({
   full: 'Full report',
 });
 
-/** Section badges shown in the Essentials / Full layout designs. */
-export const SECTION_BADGES = Object.freeze({
-  priorityCoverage: 'New',
-  workEnvironment: 'New',
-  supportSuggestions: 'New',
-  reliabilityNotes: 'New',
-  interviewFocus: 'Updated',
-});
-
 // Section titles, in report order (v6 section 7: Essentials and Full layouts).
 export const SECTION_TITLES = Object.freeze({
   takeaways: 'Key takeaways',

@@ -871,9 +871,9 @@ describe('MindQReport design-guide layout', () => {
   });
 });
 
-/** Section titles without their New / Updated badge. */
+/** Section titles in document order. */
 function sectionTitles(container) {
-  return [...container.querySelectorAll('h2')].map((h) => h.firstChild.textContent);
+  return [...container.querySelectorAll('h2')].map((h) => h.textContent);
 }
 
 function container_text() {
@@ -933,12 +933,13 @@ describe('MindQReport v6 tiers', () => {
     support_suggestions: ['Pair early outreach with a senior colleague.'],
   };
 
-  const badges = (container) =>
-    Object.fromEntries(
-      [...container.querySelectorAll('h2')]
-        .filter((h) => h.querySelector('.mq-badge'))
-        .map((h) => [h.firstChild.textContent, h.querySelector('.mq-badge').textContent]),
-    );
+  /** Section headings carry plain titles: no NEW / UPDATED badges. */
+  const expectNoBadges = (container) => {
+    expect(container.querySelector('.mq-badge')).toBeNull();
+    container.querySelectorAll('h2').forEach((h) => {
+      expect(h.textContent).not.toMatch(/(New|Updated)$/);
+    });
+  };
 
   it('renders the Essentials layout in order with priority coverage and its note', () => {
     const { container } = render(<MindQReport data={ESSENTIALS} />);
@@ -964,11 +965,7 @@ describe('MindQReport v6 tiers', () => {
     expect(screen.queryByText(ALIGNMENT_LABEL_NOTE)).toBeNull();
     expect(container.textContent).not.toMatch(/Must not render on Essentials/);
     expect(screen.getByText(INTERVIEW_NOTE)).toBeInTheDocument();
-    expect(badges(container)).toEqual({
-      'Priority coverage': 'New',
-      'Interview focus areas': 'Updated',
-      'Reliability notes': 'New',
-    });
+    expectNoBadges(container);
   });
 
   it('renders the Full layout in order with role alignment and the new sections', () => {
@@ -992,13 +989,35 @@ describe('MindQReport v6 tiers', () => {
     expect(screen.getByText(ALIGNMENT_LABEL_NOTE)).toBeInTheDocument();
     expect(screen.getByText('A largely independent role may suit them.')).toBeInTheDocument();
     expect(screen.getByText('Pair early outreach with a senior colleague.')).toBeInTheDocument();
-    expect(badges(container)).toEqual({
-      'Work environment notes': 'New',
-      'Interview focus areas': 'Updated',
-      'Support suggestions': 'New',
-      'Reliability notes': 'New',
-    });
+    expectNoBadges(container);
     expect(container.textContent).not.toMatch(/\bAI\b/);
+  });
+
+  it('lets bullet sections break between bullets on A4 while cards stay whole', () => {
+    const { container } = render(<MindQReport data={FULL} />);
+    for (const name of ['Work environment notes', 'Support suggestions', 'Verify separately', 'Reliability notes']) {
+      const section = screen.getByRole('region', { name });
+      expect(section).toHaveClass('mq-dot-section');
+      expect(section).not.toHaveAttribute('data-pdf-block');
+      expect(section).not.toHaveClass('break-inside-avoid');
+    }
+    container.querySelectorAll('.mq-ifa-card').forEach((card) => {
+      expect(card).toHaveAttribute('data-pdf-block');
+      expect(card).toHaveClass('break-inside-avoid');
+    });
+  });
+
+  it('keeps Essentials free of role alignment and its label note', () => {
+    render(<MindQReport data={ESSENTIALS} />);
+    expect(screen.queryByRole('region', { name: 'Role alignment' })).toBeNull();
+    expect(screen.queryByText(ALIGNMENT_LABEL_NOTE)).toBeNull();
+    expect(screen.getByRole('region', { name: 'Priority coverage' })).toBeInTheDocument();
+  });
+
+  it('keeps the interview order the API sends', () => {
+    const { container } = render(<MindQReport data={FULL} />);
+    const topics = [...container.querySelectorAll('.mq-ifa-topic')].map((t) => t.textContent);
+    expect(topics).toEqual(FULL.interview_focus_areas.map((item) => item.topic));
   });
 
   it('defaults to the Full layout when the tier is missing', () => {

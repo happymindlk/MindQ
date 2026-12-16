@@ -162,16 +162,12 @@ export const REPORT_CSS = `
 .mq-align-confidence { display: block; margin-top: 4px; font-size: 8pt; color: ${C.muted}; }
 .mq-label-note { margin-top: 8px !important; font-size: 8.5pt; color: ${C.muted}; }
 
-/* ── v6: tier pill, badges, notes, priority coverage ───── */
+/* ── v6: tier pill, notes, priority coverage ───── */
 .mq-eyebrow-row { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
 .mq-eyebrow-row .mq-eyebrow { margin: 0; }
 .mq-tier-pill {
   display: inline-block; padding: 2px 9px; border-radius: 999px; background: ${C.violetTint};
   color: ${C.alignStrong}; font-size: 7.5pt; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
-}
-.mq-badge {
-  display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: ${C.coral};
-  color: #ffffff; font-size: 7pt; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
 }
 .mq-note { margin-top: 8px !important; font-size: 8.5pt; color: ${C.muted}; font-style: italic; }
 .mq-coverage-grid {
@@ -387,6 +383,8 @@ export const REPORT_CSS = `
   page-break-inside: avoid !important;
 }
 .mindq-report p, .mindq-report li { orphans: 3; widows: 3; }
+/* Bullet sections may break between bullets; each bullet stays whole. */
+.mindq-report .mq-dot-section { break-inside: auto; page-break-inside: auto; }
 /* A heading never ends a page: it moves with the first block it introduces. */
 .mindq-report h2, .mindq-report h3,
 .mindq-report .mq-section-title, .mindq-report .mq-group-head, .mindq-report .mq-q-top,
