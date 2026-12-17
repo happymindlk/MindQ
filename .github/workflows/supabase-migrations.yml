@@ -19,7 +19,7 @@ jobs:
 
       - name: Install Supabase CLI
         run: |
-          curl -fsSL https://github.com/supabase/cli/releases/download/v2.22.6/supabase_linux_amd64.tar.gz -o /tmp/supabase.tar.gz
+          curl -fsSL https://github.com/supabase/cli/releases/download/v2.115.0/supabase_linux_amd64.tar.gz -o /tmp/supabase.tar.gz
           tar -xzf /tmp/supabase.tar.gz -C /tmp supabase
           sudo mv /tmp/supabase /usr/local/bin/supabase
           supabase --version
@@ -46,7 +46,7 @@ jobs:
 
       - name: Install Supabase CLI
         run: |
-          curl -fsSL https://github.com/supabase/cli/releases/download/v2.22.6/supabase_linux_amd64.tar.gz -o /tmp/supabase.tar.gz
+          curl -fsSL https://github.com/supabase/cli/releases/download/v2.115.0/supabase_linux_amd64.tar.gz -o /tmp/supabase.tar.gz
           tar -xzf /tmp/supabase.tar.gz -C /tmp supabase
           sudo mv /tmp/supabase /usr/local/bin/supabase
           supabase --version
