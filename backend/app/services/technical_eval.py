@@ -1,7 +1,7 @@
 """Per-question Gemini grading for technical open-ended items (custom and library).
 
-Calls run sequentially with a short pause so free-tier RPM limits are not
-burst. Results are merged into ``candidate_responses.response`` JSONB so
+Items are graded concurrently (``GEMINI_GRADING_CONCURRENCY`` at once, with
+an optional ``GEMINI_INTER_REQUEST_SECONDS`` pause). Results are merged into ``candidate_responses.response`` JSONB so
 ``GET /candidates/{id}/report-data`` can render ``ai_evaluation``.
 """
 from __future__ import annotations
@@ -253,7 +253,11 @@ class TechnicalEvalService:
         complete: CompleteItemFn | None = None,
         force: bool = False,
     ) -> int:
-        """Grade open-ended technical items sequentially; persist into responses.
+        """Grade open-ended technical items concurrently; persist into responses.
+
+        Up to ``GEMINI_GRADING_CONCURRENCY`` items are graded at once. Each
+        result is written onto its own response row, and the session is
+        committed once after every item has settled.
 
         Args:
             session: Async SQLAlchemy session.
@@ -293,8 +297,8 @@ class TechnicalEvalService:
         )
 
         stored = 0
-        throttle = max(0.0, float(settings.GEMINI_INTER_REQUEST_SECONDS))
-        for index, question in enumerate(open_items):
+        pending: list[tuple[Any, dict[str, Any], str]] = []
+        for question in open_items:
             qid = _question_id(question)
             row = by_qid.get(qid)
             if row is None:
@@ -321,45 +325,53 @@ class TechnicalEvalService:
                 )
                 stored += 1
                 continue
+            pending.append((row, question, qid))
 
-            answer = _extract_answer(row.response)
-            started = time.perf_counter()
-            try:
-                # The SDK call blocks for the whole retry/fallback window; keep it
-                # off the event loop so other requests are served meanwhile.
-                evaluation = await run_gemini_call(
-                    evaluate_item, question=question, answer=answer, complete=complete
-                )
-            except Exception as exc:
-                logger.exception(
-                    "technical_eval_item_failed candidate_id=%s question_id=%s",
-                    candidate.id,
-                    qid,
-                )
-                _persist_response(
-                    row, merge_unavailable_into_response(row.response, exc)
-                )
-                stored += 1
-                if throttle and index < len(open_items) - 1:
+        throttle = max(0.0, float(settings.GEMINI_INTER_REQUEST_SECONDS))
+        semaphore = asyncio.Semaphore(max(1, int(settings.GEMINI_GRADING_CONCURRENCY)))
+
+        async def _grade(row: Any, question: dict[str, Any], qid: str) -> None:
+            # Never raises (except cancellation): one failed item must not
+            # cancel its siblings in ``gather``. Rows are only mutated in
+            # memory here; the session is committed once, after every item.
+            async with semaphore:
+                answer = _extract_answer(row.response)
+                started = time.perf_counter()
+                try:
+                    # The SDK call blocks for the whole retry/fallback window;
+                    # keep it off the event loop so other requests are served.
+                    evaluation = await run_gemini_call(
+                        evaluate_item, question=question, answer=answer, complete=complete
+                    )
+                except Exception as exc:
+                    logger.exception(
+                        "technical_eval_item_failed candidate_id=%s question_id=%s",
+                        candidate.id,
+                        qid,
+                    )
+                    _persist_response(
+                        row, merge_unavailable_into_response(row.response, exc)
+                    )
+                else:
+                    latency_ms = int((time.perf_counter() - started) * 1000)
+                    # Metadata only — never log AI prose / candidate answers into drains.
+                    logger.info(
+                        "technical_eval_gemini_ok candidate_id=%s question_id=%s score=%s "
+                        "latency_ms=%s",
+                        candidate.id,
+                        qid,
+                        evaluation.score,
+                        latency_ms,
+                    )
+                    _persist_response(
+                        row, merge_evaluation_into_response(row.response, evaluation)
+                    )
+                if throttle:
                     await asyncio.sleep(throttle)
-                continue
 
-            latency_ms = int((time.perf_counter() - started) * 1000)
-            # Metadata only — never log AI prose / candidate answers into drains.
-            logger.info(
-                "technical_eval_gemini_ok candidate_id=%s question_id=%s score=%s "
-                "latency_ms=%s",
-                candidate.id,
-                qid,
-                evaluation.score,
-                latency_ms,
-            )
-            _persist_response(
-                row, merge_evaluation_into_response(row.response, evaluation)
-            )
-            stored += 1
-            if throttle and index < len(open_items) - 1:
-                await asyncio.sleep(throttle)
+        if pending:
+            await asyncio.gather(*(_grade(row, q, qid) for row, q, qid in pending))
+            stored += len(pending)
 
         if stored:
             try:

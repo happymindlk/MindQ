@@ -15,11 +15,10 @@ from app.api.v1 import client as client_module
 from app.auth import ClientUserContext, HRUserContext, get_current_client_user, get_current_hr_user
 from app.database import get_db
 from app.security import RateLimiter
-from app.services import report_readiness
+from app.services import jd_scoring, report_readiness
 from app.services.report_readiness import (
     REPORT_STALL_AFTER,
     ReadinessInput,
-    SYNTHESIS_LOCK_TTL_SECONDS,
     ReportRetryError,
     claim_synthesis_lock,
     dashboard_report_state,
@@ -29,6 +28,7 @@ from app.services.report_readiness import (
     load_report_retry_marks,
     mark_report_retry,
     request_report_retry,
+    synthesis_lock_ttl_seconds,
 )
 
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
@@ -179,13 +179,15 @@ async def test_retry_marks_use_redis_when_available(monkeypatch):
 @pytest.mark.asyncio
 async def test_synthesis_lock_memory_fallback_blocks_duplicates_until_ttl():
     cid = uuid4()
+    ttl = synthesis_lock_ttl_seconds()
+    assert ttl >= 45
     assert await claim_synthesis_lock(cid, now=100.0) is True
-    assert await claim_synthesis_lock(cid, now=100.0 + SYNTHESIS_LOCK_TTL_SECONDS - 1) is False
-    assert await claim_synthesis_lock(cid, now=100.0 + SYNTHESIS_LOCK_TTL_SECONDS) is True
+    assert await claim_synthesis_lock(cid, now=100.0 + ttl - 1) is False
+    assert await claim_synthesis_lock(cid, now=100.0 + ttl) is True
 
 
 @pytest.mark.asyncio
-async def test_synthesis_lock_uses_redis_set_nx_with_45s_ttl(monkeypatch):
+async def test_synthesis_lock_uses_redis_set_nx_with_run_lock_ttl(monkeypatch):
     cid = uuid4()
     pool = MagicMock()
     pool.set = AsyncMock(side_effect=[True, None])
@@ -193,7 +195,10 @@ async def test_synthesis_lock_uses_redis_set_nx_with_45s_ttl(monkeypatch):
     assert await claim_synthesis_lock(cid) is True
     assert await claim_synthesis_lock(cid) is False
     kwargs = pool.set.await_args.kwargs
-    assert kwargs == {"ex": 45, "nx": True}
+    assert kwargs == {"ex": synthesis_lock_ttl_seconds(), "nx": True}
+    # Outlives a whole synthesis run (deadline + grace), not the old 45s.
+    assert synthesis_lock_ttl_seconds() == jd_scoring.synthesis_run_lock_ttl_seconds()
+    assert synthesis_lock_ttl_seconds() > 45
 
 
 @pytest.mark.asyncio

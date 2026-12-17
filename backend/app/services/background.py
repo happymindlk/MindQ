@@ -296,7 +296,7 @@ async def score_ai_for_candidate(
     """Grade custom technical items, then queue the single synthesis run.
 
     Runs after test submit without blocking the candidate. Technical items are
-    evaluated sequentially (free-tier RPM). Synthesis is never run inline here:
+    graded concurrently (``GEMINI_GRADING_CONCURRENCY``). Synthesis is never run inline here:
     once grading has settled the inputs (and so the synthesis cache key), the
     one ``refresh:{cand}`` job is queued, and only when the report is ready.
     Running it inline raced a separately queued refresh job and spent two
@@ -314,8 +314,16 @@ async def score_ai_for_candidate(
                 return
             try:
                 if assessment_id is not None:
+                    started = time.perf_counter()
                     await CandidateService.evaluate_technical_if_needed(
                         session, candidate, assessment_id
+                    )
+                    logger.info(
+                        "technical_grading_done candidate_id=%s assessment_id=%s "
+                        "duration_ms=%s",
+                        candidate_id,
+                        assessment_id,
+                        _elapsed_ms(started),
                     )
             except Exception:
                 logger.exception(
@@ -390,74 +398,103 @@ async def refresh_report_synthesis(candidate_id: UUID) -> None:
             candidate_id, token=f"inflight-{int(time.time()) // REFRESH_RERUN_BUCKET_SECONDS}"
         )
         return
-    synthesized_digest: str | None = None
-    with _track_ai_job(candidate_id), background_retry_profile():
-        async with SessionLocal() as session:
-            candidate = await CandidateService.get_candidate(session, candidate_id)
-            if not candidate:
-                logger.warning("report_synthesis_refresh_missing_candidate id=%s", candidate_id)
-                return
-            try:
-                assessments = list(
-                    (
-                        await session.execute(
-                            select(Assessment)
-                            .where(Assessment.package_id == candidate.package_id)
-                            .order_by(Assessment.position)
-                        )
-                    ).scalars().all()
-                )
-                responses = (
-                    await session.execute(
-                        select(CandidateResponse).where(
-                            CandidateResponse.candidate_id == candidate.id
-                        )
-                    )
-                ).scalars().all()
-                responses_by_assessment: dict[UUID, dict[str, object]] = {}
-                for row in responses:
-                    responses_by_assessment.setdefault(row.assessment_id, {})[
-                        str(row.question_id)
-                    ] = row.response
-                if TechnicalEvalService.has_missing_open_evals(
-                    assessments, responses_by_assessment
-                ):
-                    progress_rows = list(
+    refresh_started = time.perf_counter()
+    try:
+        synthesized_digest: str | None = None
+        with _track_ai_job(candidate_id), background_retry_profile():
+            async with SessionLocal() as session:
+                candidate = await CandidateService.get_candidate(session, candidate_id)
+                if not candidate:
+                    logger.warning("report_synthesis_refresh_missing_candidate id=%s", candidate_id)
+                    return
+                try:
+                    assessments = list(
                         (
                             await session.execute(
-                                select(CandidateProgress).where(
-                                    CandidateProgress.candidate_id == candidate.id
-                                )
+                                select(Assessment)
+                                .where(Assessment.package_id == candidate.package_id)
+                                .order_by(Assessment.position)
                             )
                         ).scalars().all()
                     )
-                    await TechnicalEvalService.evaluate_candidate(
-                        session,
-                        candidate=candidate,
-                        assessments=assessments,
-                        progress_rows=progress_rows,
+                    responses = (
+                        await session.execute(
+                            select(CandidateResponse).where(
+                                CandidateResponse.candidate_id == candidate.id
+                            )
+                        )
+                    ).scalars().all()
+                    responses_by_assessment: dict[UUID, dict[str, object]] = {}
+                    for row in responses:
+                        responses_by_assessment.setdefault(row.assessment_id, {})[
+                            str(row.question_id)
+                        ] = row.response
+                    if TechnicalEvalService.has_missing_open_evals(
+                        assessments, responses_by_assessment
+                    ):
+                        progress_rows = list(
+                            (
+                                await session.execute(
+                                    select(CandidateProgress).where(
+                                        CandidateProgress.candidate_id == candidate.id
+                                    )
+                                )
+                            ).scalars().all()
+                        )
+                        grading_started = time.perf_counter()
+                        stored = await TechnicalEvalService.evaluate_candidate(
+                            session,
+                            candidate=candidate,
+                            assessments=assessments,
+                            progress_rows=progress_rows,
+                        )
+                        logger.info(
+                            "report_technical_grading_done candidate_id=%s stored=%s "
+                            "duration_ms=%s",
+                            candidate_id,
+                            stored,
+                            _elapsed_ms(grading_started),
+                        )
+                except Exception:
+                    logger.exception(
+                        "report_technical_backfill_failed candidate_id=%s", candidate_id
                     )
-            except Exception:
-                logger.exception(
-                    "report_technical_backfill_failed candidate_id=%s", candidate_id
+                    await session.rollback()
+            # Separate short-lived session for JD so grading work cannot leave a
+            # transaction open across Gemini synthesis.
+            async with SessionLocal() as session:
+                candidate = await CandidateService.get_candidate(session, candidate_id)
+                if not candidate:
+                    return
+                synthesized_digest = await _input_digest(session, candidate)
+                synthesis_started = time.perf_counter()
+                try:
+                    await CandidateService.evaluate_jd_if_package_complete(session, candidate)
+                except Exception:
+                    logger.exception(
+                        "report_synthesis_failed",
+                        extra={"candidate_id": str(candidate_id)},
+                    )
+                # Attempt count: ``report_synthesis_run_done`` (jd_scoring) for the
+                # same candidate_id, logged where the completion counter lives.
+                logger.info(
+                    "report_jd_synthesis_done candidate_id=%s duration_ms=%s",
+                    candidate_id,
+                    _elapsed_ms(synthesis_started),
                 )
-                await session.rollback()
-        # Separate short-lived session for JD so grading work cannot leave a
-        # transaction open across Gemini synthesis.
-        async with SessionLocal() as session:
-            candidate = await CandidateService.get_candidate(session, candidate_id)
-            if not candidate:
-                return
-            synthesized_digest = await _input_digest(session, candidate)
-            try:
-                await CandidateService.evaluate_jd_if_package_complete(session, candidate)
-            except Exception:
-                logger.exception(
-                    "report_synthesis_failed",
-                    extra={"candidate_id": str(candidate_id)},
-                )
-    await prewarm_report_pdf(candidate_id)
-    await _rerun_if_inputs_changed(candidate_id, synthesized_digest)
+        await prewarm_report_pdf(candidate_id)
+        await _rerun_if_inputs_changed(candidate_id, synthesized_digest)
+    finally:
+        logger.info(
+            "report_synthesis_refresh_done candidate_id=%s duration_ms=%s",
+            candidate_id,
+            _elapsed_ms(refresh_started),
+        )
+
+
+def _elapsed_ms(started: float) -> int:
+    """Milliseconds since ``started`` (a ``time.perf_counter()`` reading)."""
+    return int((time.perf_counter() - started) * 1000)
 
 
 # Follow-up refreshes after an in-flight skip share one job per time bucket.

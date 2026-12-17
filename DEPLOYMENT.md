@@ -118,8 +118,9 @@ CI runs backend + frontend + RLS (`.github/workflows/ci.yml`).
   (new keys cannot call `gemini-2.5-*`).
 - Client: `google-genai` (`genai.Client(api_key=GEMINI_API_KEY)`).
 - Free-tier 429s: `GEMINI_MAX_RETRIES` (default 3) with exponential backoff
-  (`GEMINI_RETRY_BASE_SECONDS`). Custom technical items are graded **sequentially**
-  with `GEMINI_INTER_REQUEST_SECONDS` between calls.
+  (`GEMINI_RETRY_BASE_SECONDS`). Custom technical items are graded concurrently,
+  up to `GEMINI_GRADING_CONCURRENCY` (default 5) at once, with an optional
+  `GEMINI_INTER_REQUEST_SECONDS` pause after each (default 0).
 - Item scores land on `candidate_responses.response` (`ai_score`, `ai_evaluation`,
   `scorecard`) and are returned by `GET /api/v1/candidates/{id}/report-data`.
 - Package-level JD fit still runs after the last test submit, and again on HR
@@ -334,7 +335,7 @@ if the worker is launched some other way. Each process logs
   packages download as several parts (`X-Report-Zip-Next-Offset`); each part
   counts against the 5-per-10-minutes ZIP limit.
 - **Gemini.** Blocking SDK calls run on a dedicated pool of
-  `GEMINI_MAX_CONCURRENCY` threads (default 4) per process, each request
+  `GEMINI_MAX_CONCURRENCY` threads (default 16) per process, each request
   capped by `GEMINI_TIMEOUT_SECONDS`.
 - **Database errors.** Constraint violations return `409 CONFLICT`. Deadlocks
   on autosave / submit / HR reset are retried once server-side; otherwise

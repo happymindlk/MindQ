@@ -17,7 +17,7 @@ Self-healing: a failed run, or nothing landing within ``REPORT_STALL_AFTER`` of
 the work becoming due (lost job, dead worker), is never surfaced as a terminal
 state that needs a person to press Retry. The dashboard and the report view
 re-queue synthesis themselves (``heal_report_synthesis``), guarded by a short
-in-flight lock (``SYNTHESIS_LOCK_TTL_SECONDS``) so concurrent viewers, polls and
+in-flight lock (``synthesis_lock_ttl_seconds()``) so concurrent viewers, polls and
 API processes never queue duplicate runs. Each re-queue restarts the stall
 clock via a short-lived marker (ARQ Redis when available, else process memory).
 """
@@ -38,7 +38,11 @@ from app.models.candidate_evaluation import CandidateEvaluation
 from app.models.candidate_progress import CandidateProgress
 from app.schemas.mindq_report import ReportStatus
 from app.services.candidate_service import COMPLETED_STATUS
-from app.services.jd_scoring import resolve_job_description, synthesis_cap_reached
+from app.services.jd_scoring import (
+    resolve_job_description,
+    synthesis_cap_reached,
+    synthesis_run_lock_ttl_seconds,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +50,6 @@ logger = logging.getLogger(__name__)
 REPORT_STALL_AFTER = timedelta(minutes=10)
 # Retry markers outlive one stall window so a re-queued row shows generating.
 REPORT_RETRY_MARK_TTL_SECONDS = int(REPORT_STALL_AFTER.total_seconds()) + 60
-# In-flight lock: one automatic re-queue per candidate per window, shared by
-# every API process through Redis. The lifetime synthesis cap
-# (``MAX_CANDIDATE_SYNTHESIS_ATTEMPTS``) bounds how many runs this can start.
-SYNTHESIS_LOCK_TTL_SECONDS = 45
 
 _READY_EVAL_STATUSES = frozenset({"ok", "held_for_review"})
 _local_retry_marks: dict[UUID, float] = {}
@@ -180,6 +180,17 @@ def reset_report_retry_marks() -> None:
 # --- self-healing ----------------------------------------------------------------
 
 
+def synthesis_lock_ttl_seconds() -> int:
+    """In-flight lock TTL: one automatic re-queue per candidate per window.
+
+    Shared by every API process through Redis. Matches the synthesis run lock
+    (deadline + grace), so a re-queue cannot fire while a run is still inside
+    its deadline. The lifetime synthesis cap
+    (``MAX_CANDIDATE_SYNTHESIS_ATTEMPTS``) bounds how many runs this can start.
+    """
+    return synthesis_run_lock_ttl_seconds()
+
+
 def _synthesis_lock_key(candidate_id: UUID) -> str:
     return f"mindq:report_synthesis_lock:{candidate_id}"
 
@@ -197,20 +208,21 @@ async def claim_synthesis_lock(candidate_id: UUID, *, now: float | None = None) 
     Returns:
         True when the caller owns the lock and should queue synthesis; False
         while a run is in flight in this process or another caller queued one
-        within ``SYNTHESIS_LOCK_TTL_SECONDS``.
+        within ``synthesis_lock_ttl_seconds()``.
     """
     # Lazy: app.services.background imports modules that import this one.
     from app.services.background import is_ai_job_inflight
 
     if is_ai_job_inflight(candidate_id):
         return False
+    ttl = synthesis_lock_ttl_seconds()
     pool = get_arq_pool()
     if pool is not None:
         try:
             acquired = await pool.set(
                 _synthesis_lock_key(candidate_id),
                 "1",
-                ex=SYNTHESIS_LOCK_TTL_SECONDS,
+                ex=ttl,
                 nx=True,
             )
             return bool(acquired)
@@ -218,7 +230,7 @@ async def claim_synthesis_lock(candidate_id: UUID, *, now: float | None = None) 
             logger.warning("report_synthesis_lock_redis_failed candidate_id=%s", candidate_id)
     current = time.monotonic() if now is None else now
     for key, taken_at in list(_local_synthesis_locks.items()):
-        if current - taken_at >= SYNTHESIS_LOCK_TTL_SECONDS:
+        if current - taken_at >= ttl:
             _local_synthesis_locks.pop(key, None)
     if candidate_id in _local_synthesis_locks:
         return False

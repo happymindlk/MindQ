@@ -414,7 +414,7 @@ def test_find_banned_matches_includes_field_and_snippet():
     assert list_hits[0].match == "red flag"
 
 
-def test_hard_list_retries_twice_then_holds_with_placeholder_summary():
+def test_hard_list_retries_once_then_holds_with_placeholder_summary():
     calls = {"n": 0}
     banned = {
         **VALID_SYNTHESIS,
@@ -427,9 +427,8 @@ def test_hard_list_retries_twice_then_holds_with_placeholder_summary():
 
     def complete(prompt: str) -> str:
         calls["n"] += 1
-        if "red flag" in prompt and "Rewrite the report without it" in prompt:
-            assert 'word "red flag"' in prompt
-            assert "areas_to_explore" in prompt
+        if "Your previous output broke these rules" in prompt:
+            assert '"red flag" in areas_to_explore[0]' in prompt
         return json.dumps(banned)
 
     with pytest.raises(HeldForReviewError) as exc:
@@ -448,12 +447,75 @@ def test_hard_list_retries_twice_then_holds_with_placeholder_summary():
             ],
             complete=complete,
         )
-    # Initial attempt + two hard-list retries.
-    assert calls["n"] == 3
+    # Initial attempt + one combined correction rewrite.
+    assert calls["n"] == 2
     assert BANNED_LANGUAGE_ERROR in str(exc.value)
     # v6 section 9.2: only the affected section is held; text is kept for review.
     assert exc.value.narrative.held_sections == ["areas_to_explore"]
     assert exc.value.narrative.strengths == VALID_SYNTHESIS["strengths"]
+
+
+def _combined_case() -> dict:
+    data = {
+        **VALID_SYNTHESIS,
+        "strengths": [*VALID_SYNTHESIS["strengths"]],
+        "areas_to_explore": [
+            "This is a red flag for shifting priorities.",
+            "May be weak when priorities shift quickly.",
+            "May take longer to commit when information is incomplete.",
+        ],
+    }
+    return data
+
+
+_ONE_SCORE = [
+    {"assessment_key": "A1", "assessment_name": "Math", "category": "Cognitive", "score": 80.0}
+]
+
+
+def test_all_wording_issues_go_into_one_combined_rewrite():
+    prompts: list[str] = []
+
+    def complete(prompt: str) -> str:
+        prompts.append(prompt)
+        return json.dumps(_combined_case() if len(prompts) == 1 else VALID_SYNTHESIS)
+
+    narrative, _model, _usage = score_against_jd_with_model(
+        job_description="Role",
+        candidate_name="Pat",
+        package_title="Pkg",
+        evidence=[],
+        assessment_scores=_ONE_SCORE,
+        complete=complete,
+    )
+    # Hard and watch words are fixed in ONE rewrite, not one call each.
+    assert len(prompts) == 2
+    retry = prompts[1]
+    assert retry.count("Your previous output broke these rules") == 1
+    assert '"red flag" in areas_to_explore[0]' in retry
+    assert '"weak" in areas_to_explore[1]' in retry
+    assert narrative.areas_to_explore == VALID_SYNTHESIS["areas_to_explore"]
+
+
+def test_hard_word_left_after_the_combined_rewrite_holds_the_section():
+    calls = {"n": 0}
+
+    def complete(prompt: str) -> str:
+        calls["n"] += 1
+        return json.dumps(_combined_case())
+
+    with pytest.raises(HeldForReviewError) as exc:
+        score_against_jd_with_model(
+            job_description="Role",
+            candidate_name="Pat",
+            package_title="Pkg",
+            evidence=[],
+            assessment_scores=_ONE_SCORE,
+            complete=complete,
+        )
+    assert calls["n"] == 2
+    assert exc.value.matches == ["red flag"]
+    assert exc.value.narrative.held_sections == ["areas_to_explore"]
 
 
 def test_watch_list_retries_once_then_accepts(caplog):

@@ -261,7 +261,8 @@ def test_banned_language_retries_then_manual_review_flag():
             ],
             complete=complete,
         )
-    assert calls["n"] == 3
+    # Initial attempt + one combined correction rewrite.
+    assert calls["n"] == 2
     assert BANNED_LANGUAGE_ERROR in str(info.value)
     # v6 section 9.2: the affected section is held, the rest is kept.
     assert info.value.narrative.held_sections == ["areas_to_explore"]

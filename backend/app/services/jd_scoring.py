@@ -74,7 +74,8 @@ from app.services.report_tier import ReportTier, report_tier_for_package
 from app.services.v6_rule_check import (
     apply_rule_fallbacks,
     find_rule_hits,
-    rule_retry_suffix,
+    RuleHit,
+    rule_retry_lines,
 )
 from app.services.scoring import _extract_answer, _parse_number, crt_credit, sjt_credit
 from app.synthesis_limits import MAX_CANDIDATE_SYNTHESIS_ATTEMPTS
@@ -90,12 +91,12 @@ BANNED_LANGUAGE_ERROR = "banned_language_held_for_review"
 # v6 section 9.2: printed by the renderers in place of a held section.
 HELD_SECTION_TEXT = "This section is being prepared by the MindQ team"
 _ERROR_MAX_CHARS = 1000
-_HARD_WORD_RETRIES = 2
-_WATCH_WORD_RETRIES = 1
-_QUESTION_RETRIES = 1
-# Clear v6 rule breaks (raw score, certainty, fit wording, data-quality area):
-# one retry for all of them together, then fixed in code or accepted and logged.
-_RULE_RETRIES = 1
+# Wording and v6 rule checks (hard list, flagged interview question, watch
+# list, raw score / certainty / fit / data-quality area) share ONE combined
+# rewrite that lists every hit. What is left afterwards is settled in code:
+# hard or question hits hold the section, watch words are accepted and logged,
+# rule breaks are fixed where safe or accepted and logged.
+_CORRECTION_RETRIES = 1
 # Cap reasoning so synthesis finishes in ~8–12s instead of unbounded thinking.
 SYNTHESIS_THINKING_BUDGET = 512
 # Per-attempt client timeout. SDK ``HttpOptions.timeout`` is milliseconds.
@@ -182,7 +183,8 @@ def _run_lock_key(candidate_id: UUID) -> str:
     return f"mindq:synthesis_run:{candidate_id}"
 
 
-def _run_lock_ttl_seconds() -> int:
+def synthesis_run_lock_ttl_seconds() -> int:
+    """TTL for locks that must outlive one synthesis run (deadline + grace)."""
     return int(synthesis_deadline_seconds()) + 1 + SYNTHESIS_RUN_LOCK_GRACE_SECONDS
 
 
@@ -210,7 +212,7 @@ async def acquire_synthesis_run_lock(
         ``None`` when another run holds the lock.
     """
     token = uuid4().hex
-    ttl = _run_lock_ttl_seconds()
+    ttl = synthesis_run_lock_ttl_seconds()
     pool = _arq_pool()
     if pool is not None:
         try:
@@ -259,13 +261,16 @@ class _CompletionCounter:
 
     A synthesis attempt only counts against the cap when at least one
     completion came back; calls are made on the Gemini executor thread.
+    ``calls`` counts every synthesis attempt, including ones that raised.
     """
 
     def __init__(self, inner: CompleteFn) -> None:
         self._inner = inner
         self.returned = 0
+        self.calls = 0
 
     def __call__(self, prompt: str) -> str:
+        self.calls += 1
         raw = self._inner(prompt)
         self.returned += 1
         return raw
@@ -1040,20 +1045,75 @@ def assert_no_banned_words(
         raise BannedLanguageError(details)
 
 
-def _wording_retry_suffix(hit: BannedMatch) -> str:
-    """Build the targeted rewrite instruction for a wording retry.
+_SEVERITY_ORDER: dict[str, int] = {"hard": 0, "question": 1, "watch": 2}
+
+
+def _collect_issues(
+    narrative: ReportNarrative, job_description: str
+) -> tuple[list[BannedMatch], list[RuleHit]]:
+    """Run every wording and v6 rule check once and log each hit.
 
     Args:
-        hit: The match that triggered the retry.
+        narrative: Validated synthesis.
+        job_description: HR text; watch and rule words it uses are skipped.
 
     Returns:
-        Prompt suffix asking Gemini to rewrite without that word.
+        ``(word_hits, rule_hits)``. Word hits are ordered hard, question, watch.
     """
-    return (
-        f'\n\nYour previous output used the word "{hit.match}" in {hit.field}. '
-        "Rewrite the report without it, using plain work-related wording, "
-        "and keep everything else the same."
+    word_hits = sorted(
+        find_wording_matches(narrative.model_dump(), job_description=job_description)
+        + find_question_matches(narrative),
+        key=lambda hit: _SEVERITY_ORDER[hit.severity],
     )
+    rule_hits = find_rule_hits(narrative, job_description=job_description)
+    for hit in word_hits:
+        logger.warning(
+            "report_synthesis_wording_match severity=%s field=%s match=%s context=%s",
+            hit.severity,
+            hit.field,
+            hit.match,
+            hit.context,
+        )
+    for each_rule in rule_hits:
+        logger.warning(
+            "report_synthesis_rule_match rule=%s field=%s match=%s context=%s",
+            each_rule.rule,
+            each_rule.field,
+            each_rule.match,
+            each_rule.context,
+        )
+    return word_hits, rule_hits
+
+
+def _correction_suffix(word_hits: list[BannedMatch], rule_hits: list[RuleHit]) -> str:
+    """Build the single rewrite instruction that lists every hit.
+
+    Args:
+        word_hits: Hard, question and watch hits from ``_collect_issues``.
+        rule_hits: v6 rule hits from ``_collect_issues``.
+
+    Returns:
+        Prompt suffix asking Gemini to fix all of them in one rewrite.
+    """
+    lines: list[str] = []
+    for hit in word_hits:
+        if hit.severity == "question":
+            lines.append(
+                f'- "{hit.match}" in {hit.field}: rewrite this interview question so it '
+                "does not mention the assessments, scores or personal matters."
+            )
+        else:
+            lines.append(
+                f'- "{hit.match}" in {hit.field}: do not use this word; '
+                "use plain work-related wording."
+            )
+    lines.extend(rule_retry_lines(rule_hits))
+    return (
+        "\n\nYour previous output broke these rules:\n"
+        + "\n".join(lines)
+        + "\nRewrite the report to fix them and keep everything else the same."
+    )
+
 
 def validate_narrative_keys(
     narrative: ReportNarrative,
@@ -1405,14 +1465,15 @@ def score_against_jd_with_model(
     """Generate the report synthesis and report which model produced it.
 
     Follows v6 section 9. A parse, key or tier-check failure retries once.
-    Wording is then checked in this order:
+    Wording and v6 rules are then checked together, and every hit is sent
+    back in ONE combined rewrite (at most three completions per run). What
+    is still there after it is settled in code:
 
-    - Hard-list word: up to two targeted retries, then ``HeldForReviewError``.
-    - Flagged interview question: one targeted retry, then ``HeldForReviewError``.
-    - Watch-list word (skipped when the job description uses it): one targeted
-      retry, then the report is accepted and the match logged.
-    - Clear v6 rule breaks (``v6_rule_check``): one retry for all hits, then
-      code fixes what it safely can and the rest is accepted and logged.
+    - Hard-list word or flagged interview question: ``HeldForReviewError``.
+    - Watch-list word (skipped when the job description uses it): the report
+      is accepted and the match logged.
+    - Clear v6 rule breaks (``v6_rule_check``): code fixes what it safely can
+      and the rest is accepted and logged.
 
     A held narrative keeps its text and lists the affected sections in
     ``held_sections``; renderers print the placeholder there.
@@ -1473,112 +1534,50 @@ def score_against_jd_with_model(
             ) from last_error
         raise last_error
 
-    rule_retries = 0
-    watch_accepted = False
-    retries: dict[Severity, int] = {"hard": 0, "question": 0, "watch": 0}
-    limits: dict[Severity, int] = {
-        "hard": _HARD_WORD_RETRIES,
-        "question": _QUESTION_RETRIES,
-        "watch": _WATCH_WORD_RETRIES,
-    }
-    while True:
-        hits = find_wording_matches(
-            narrative.model_dump(), job_description=job_description
-        ) + find_question_matches(narrative)
-        by_severity: dict[Severity, list[BannedMatch]] = {
-            severity: [hit for hit in hits if hit.severity == severity]
-            for severity in ("hard", "question", "watch")
-        }
-        if watch_accepted:
-            by_severity["watch"] = []
-        severity = next((sev for sev in ("hard", "question", "watch") if by_severity[sev]), None)
-        if severity is None:
-            rule_hits = find_rule_hits(narrative, job_description=job_description)
-            if not rule_hits:
-                return narrative, model, usage
-            for each_rule in rule_hits:
-                logger.warning(
-                    "report_synthesis_rule_match rule=%s field=%s match=%s context=%s",
-                    each_rule.rule,
-                    each_rule.field,
-                    each_rule.match,
-                    each_rule.context,
-                )
-            if rule_retries >= _RULE_RETRIES:
-                apply_rule_fallbacks(
-                    narrative, report_tier, job_description=job_description
-                )
-                return narrative, model, usage
-            rule_retries += 1
-            try:
-                raw, model, usage = _complete_once(
-                    completer, base_prompt + rule_retry_suffix(rule_hits)
-                )
-                narrative = _parse_and_validate(
-                    raw, assessment_scores, report_tier, final=True
-                )
-            except (
-                ValidationError,
-                JdScoringUnavailable,
-                json.JSONDecodeError,
-            ) as exc:
-                logger.warning(
-                    "report_synthesis_attempt_failed retry=%s severity=rule error=%s",
-                    rule_retries,
-                    exc,
-                )
-            continue
-
-        hit = by_severity[severity][0]
-        for each in by_severity[severity]:
-            logger.warning(
-                "report_synthesis_wording_match severity=%s field=%s match=%s context=%s",
-                each.severity,
-                each.field,
-                each.match,
-                each.context,
+    word_hits, rule_hits = _collect_issues(narrative, job_description)
+    corrections = 0
+    while (word_hits or rule_hits) and corrections < _CORRECTION_RETRIES:
+        corrections += 1
+        try:
+            raw, model, usage = _complete_once(
+                completer, base_prompt + _correction_suffix(word_hits, rule_hits)
             )
-        if retries[severity] < limits[severity]:
-            retries[severity] += 1
-            try:
-                raw, model, usage = _complete_once(
-                    completer, base_prompt + _wording_retry_suffix(hit)
-                )
-                narrative = _parse_and_validate(
-                    raw, assessment_scores, report_tier, final=True
-                )
-            except (
-                ValidationError,
-                JdScoringUnavailable,
-                json.JSONDecodeError,
-            ) as exc:
-                # Keep the previous valid narrative and re-check it; a failed
-                # rewrite still counts against this severity's retry budget.
-                logger.warning(
-                    "report_synthesis_attempt_failed retry=%s severity=%s error=%s",
-                    retries[severity],
-                    severity,
-                    exc,
-                )
-            continue
-
-        if severity == "watch":
-            # A watch-list word never blocks a report (v6 section 5).
-            logger.warning(
-                "report_synthesis_watch_word_accepted field=%s match=%s context=%s",
-                hit.field,
-                hit.match,
-                hit.context,
+            narrative = _parse_and_validate(
+                raw, assessment_scores, report_tier, final=True
             )
-            watch_accepted = True
-            continue
+        except (
+            ValidationError,
+            JdScoringUnavailable,
+            json.JSONDecodeError,
+        ) as exc:
+            # Keep the previous valid narrative (and its hits); the failed
+            # rewrite still uses up the correction budget.
+            logger.warning(
+                "report_synthesis_attempt_failed retry=%s severity=combined error=%s",
+                corrections,
+                exc,
+            )
+            break
+        word_hits, rule_hits = _collect_issues(narrative, job_description)
 
-        blocking = by_severity["hard"] + by_severity["question"]
+    blocking = [hit for hit in word_hits if hit.severity in ("hard", "question")]
+    if blocking:
         apply_rule_fallbacks(narrative, report_tier, job_description=job_description)
         held = narrative.model_copy(
             update={"held_sections": held_sections_for(blocking)}
         )
         raise HeldForReviewError(held, blocking, model=model, usage=usage)
+    for hit in word_hits:
+        # A watch-list word never blocks a report (v6 section 5).
+        logger.warning(
+            "report_synthesis_watch_word_accepted field=%s match=%s context=%s",
+            hit.field,
+            hit.match,
+            hit.context,
+        )
+    if rule_hits:
+        apply_rule_fallbacks(narrative, report_tier, job_description=job_description)
+    return narrative, model, usage
 
 
 def score_against_jd(
@@ -1834,6 +1833,7 @@ class JdScoringService:
 
         claimed = False
         counter = _CompletionCounter(complete or complete_with_gemini)
+        run_started: float | None = None
         try:
             # The lock holder before us may have just persisted this digest.
             cached = await JdScoringService._read_readable(
@@ -1879,6 +1879,7 @@ class JdScoringService:
             await JdScoringService._release_read_transaction(session)
 
             deadline = synthesis_deadline_seconds()
+            run_started = time.perf_counter()
             try:
                 evaluation, model, usage = await asyncio.wait_for(
                     run_gemini_call(
@@ -1981,6 +1982,15 @@ class JdScoringService:
             )
             raise
         finally:
+            if run_started is not None:
+                logger.info(
+                    "report_synthesis_run_done candidate_id=%s attempts=%s completions=%s "
+                    "duration_ms=%s",
+                    candidate_id,
+                    counter.calls,
+                    counter.returned,
+                    int((time.perf_counter() - run_started) * 1000),
+                )
             if claimed and counter.returned == 0:
                 # Nothing came back from the provider: this run cost nothing
                 # and must not spend the candidate's budget.

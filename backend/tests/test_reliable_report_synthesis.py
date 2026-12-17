@@ -82,7 +82,7 @@ async def test_local_run_lock_excludes_a_second_holder_until_released():
 async def test_local_run_lock_expires_after_its_ttl():
     cid = uuid4()
     assert await acquire_synthesis_run_lock(cid, now=0.0)
-    ttl = jd_scoring._run_lock_ttl_seconds()
+    ttl = jd_scoring.synthesis_run_lock_ttl_seconds()
     assert ttl > synthesis_deadline_seconds()
     assert await acquire_synthesis_run_lock(cid, now=float(ttl) + 1) is not None
 

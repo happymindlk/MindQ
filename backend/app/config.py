@@ -125,15 +125,18 @@ class Settings(BaseSettings):
     GEMINI_TIMEOUT_SECONDS: float = 30.0
     # Threads in the dedicated Gemini executor (per process). Extra calls queue
     # instead of occupying the shared AnyIO pool used by PDF / SES / S3.
-    GEMINI_MAX_CONCURRENCY: int = 4
+    GEMINI_MAX_CONCURRENCY: int = 16
     # Total generate_content attempts per model (free-tier 429 / transient errors).
     GEMINI_MAX_RETRIES: int = 3
     # Background jobs have no user waiting, so they ride out capacity spikes longer.
     GEMINI_BACKGROUND_MAX_RETRIES: int = 5
     GEMINI_RETRY_BASE_SECONDS: float = 2.0
     GEMINI_RETRY_MAX_DELAY_SECONDS: float = 30.0
-    # Pause between sequential custom-technical item grades (RPM throttle).
-    GEMINI_INTER_REQUEST_SECONDS: float = 2.0
+    # Optional pause after each custom-technical item grade (RPM throttle).
+    # 0 on the paid tier; raise only if the key is rate limited again.
+    GEMINI_INTER_REQUEST_SECONDS: float = 0.0
+    # Open-ended technical items graded at once per assessment (paid tier).
+    GEMINI_GRADING_CONCURRENCY: int = 5
     # Paid-tier USD per 1M tokens for estimated_cost_usd on report usage rows.
     # Override when Google changes list prices; free-tier still records tokens.
     GEMINI_INPUT_USD_PER_1M: float = 1.50

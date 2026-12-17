@@ -374,7 +374,10 @@ def test_flagged_question_fixed_on_retry_is_accepted():
     narrative, calls = _run([bad, essentials_narrative()], tier="essentials")
     assert calls["n"] == 2
     assert "results" not in narrative.interview_focus_areas[0].questions[0]
-    assert 'used the word "test"' in calls["prompts"][1] or 'used the word "result' in calls["prompts"][1]
+    retry_prompt = calls["prompts"][1]
+    assert '- "test" in interview_focus_areas[' in retry_prompt
+    assert '- "result" in interview_focus_areas[' in retry_prompt
+    assert "does not mention the assessments" in retry_prompt
 
 
 def test_watch_word_in_the_job_description_is_allowed_without_retry():

@@ -1,4 +1,7 @@
 import json
+import re
+import threading
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -140,45 +143,52 @@ def test_evaluate_item_uses_stub():
     assert "Retry with jittered backoff" in captured["prompt"]
 
 
+def _open_assessment(count: int, *, extra_mcq: bool = False):
+    questions = [{"id": f"c{i}", "type": "open", "text": f"Q{i}"} for i in range(1, count + 1)]
+    if extra_mcq:
+        questions.append({"id": "m1", "type": "mcq", "text": "skip me"})
+    assessment = SimpleNamespace(
+        id=uuid4(),
+        title="Custom Technical",
+        module_kind="technical",
+        global_module_id=None,
+        questions=questions,
+    )
+    rows = [
+        SimpleNamespace(question_id=f"c{i}", response={"answer": f"a{i}"})
+        for i in range(1, count + 1)
+    ]
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = rows
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=result)
+    session.commit = AsyncMock()
+    return assessment, rows, session
+
+
+def _question_no(prompt: str) -> str:
+    match = re.search(r"\bQ(\d+)\b", prompt)
+    assert match, prompt
+    return match.group(1)
+
+
 @pytest.mark.asyncio
-async def test_evaluate_assessment_is_sequential(monkeypatch):
+async def test_evaluate_assessment_does_not_sleep_by_default(monkeypatch):
     sleeps: list[float] = []
 
     async def fake_sleep(delay: float) -> None:
         sleeps.append(delay)
 
     monkeypatch.setattr("app.services.technical_eval.asyncio.sleep", fake_sleep)
-    monkeypatch.setattr(
-        "app.services.technical_eval.settings.GEMINI_INTER_REQUEST_SECONDS", 0.5
-    )
-
-    assessment_id = uuid4()
-    assessment = SimpleNamespace(
-        id=assessment_id,
-        title="Custom Technical",
-        module_kind="technical",
-        global_module_id=None,
-        questions=[
-            {"id": "c1", "type": "open", "text": "Q1"},
-            {"id": "c2", "type": "open", "text": "Q2"},
-            {"id": "c3", "type": "mcq", "text": "skip me"},
-        ],
-    )
-    row1 = SimpleNamespace(question_id="c1", response={"answer": "a1"})
-    row2 = SimpleNamespace(question_id="c2", response={"answer": "a2"})
-    result = MagicMock()
-    result.scalars.return_value.all.return_value = [row1, row2]
-    session = MagicMock()
-    session.execute = AsyncMock(return_value=result)
-    session.commit = AsyncMock()
+    monkeypatch.setattr("app.services.technical_eval.settings.GEMINI_INTER_REQUEST_SECONDS", 0.0)
+    assessment, rows, session = _open_assessment(2, extra_mcq=True)
 
     calls: list[str] = []
 
     def complete(prompt: str) -> str:
         calls.append(prompt)
-        return json.dumps(
-            {"score": 60, "feedback": f"note-{len(calls)}", "scorecard": ["ok"]}
-        )
+        n = _question_no(prompt)
+        return json.dumps({"score": 60, "feedback": f"note-{n}", "scorecard": ["ok"]})
 
     stored = await TechnicalEvalService.evaluate_assessment(
         session,
@@ -188,11 +198,92 @@ async def test_evaluate_assessment_is_sequential(monkeypatch):
     )
     assert stored == 2
     assert len(calls) == 2
-    assert sleeps == [0.5]
-    assert row1.response["ai_evaluation"] == "note-1"
-    assert row1.response["answer"] == "a1"
-    assert row2.response["ai_score"] == 60
-    session.commit.assert_awaited()
+    assert sleeps == []
+    assert rows[0].response["ai_evaluation"] == "note-1"
+    assert rows[0].response["answer"] == "a1"
+    assert rows[1].response["ai_evaluation"] == "note-2"
+    assert rows[1].response["ai_score"] == 60
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_evaluate_assessment_throttle_still_applies_when_set(monkeypatch):
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr("app.services.technical_eval.asyncio.sleep", fake_sleep)
+    monkeypatch.setattr("app.services.technical_eval.settings.GEMINI_INTER_REQUEST_SECONDS", 0.5)
+    assessment, _rows, session = _open_assessment(2)
+
+    def complete(prompt: str) -> str:
+        return json.dumps({"score": 60, "feedback": "ok", "scorecard": ["ok"]})
+
+    await TechnicalEvalService.evaluate_assessment(
+        session,
+        candidate=SimpleNamespace(id=uuid4()),
+        assessment=assessment,
+        complete=complete,
+    )
+    assert sleeps == [0.5, 0.5]
+
+
+@pytest.mark.asyncio
+async def test_evaluate_assessment_grades_concurrently_up_to_the_limit(monkeypatch):
+    monkeypatch.setattr("app.services.technical_eval.settings.GEMINI_INTER_REQUEST_SECONDS", 0.0)
+    monkeypatch.setattr("app.services.technical_eval.settings.GEMINI_GRADING_CONCURRENCY", 2)
+    assessment, rows, session = _open_assessment(5)
+
+    lock = threading.Lock()
+    state = {"now": 0, "peak": 0}
+
+    def complete(prompt: str) -> str:
+        with lock:
+            state["now"] += 1
+            state["peak"] = max(state["peak"], state["now"])
+        time.sleep(0.05)
+        with lock:
+            state["now"] -= 1
+        n = _question_no(prompt)
+        return json.dumps({"score": 70, "feedback": f"note-{n}", "scorecard": ["ok"]})
+
+    stored = await TechnicalEvalService.evaluate_assessment(
+        session,
+        candidate=SimpleNamespace(id=uuid4()),
+        assessment=assessment,
+        complete=complete,
+    )
+    assert stored == 5
+    assert state["peak"] == 2
+    for i, row in enumerate(rows, start=1):
+        assert row.response["ai_evaluation"] == f"note-{i}"
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_evaluate_assessment_one_failure_does_not_affect_siblings(monkeypatch):
+    monkeypatch.setattr("app.services.technical_eval.settings.GEMINI_INTER_REQUEST_SECONDS", 0.0)
+    assessment, rows, session = _open_assessment(3)
+
+    def complete(prompt: str) -> str:
+        n = _question_no(prompt)
+        if n == "2":
+            raise RuntimeError("boom")
+        return json.dumps({"score": 80, "feedback": f"note-{n}", "scorecard": ["ok"]})
+
+    stored = await TechnicalEvalService.evaluate_assessment(
+        session,
+        candidate=SimpleNamespace(id=uuid4()),
+        assessment=assessment,
+        complete=complete,
+    )
+    assert stored == 3
+    assert rows[0].response["ai_evaluation"] == "note-1"
+    assert rows[1].response["ai_eval_status"] == AI_EVAL_FAILED
+    assert rows[1].response["answer"] == "a2"
+    assert rows[2].response["ai_evaluation"] == "note-3"
+    session.commit.assert_awaited_once()
 
 
 @pytest.mark.asyncio

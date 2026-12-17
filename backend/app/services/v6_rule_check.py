@@ -161,6 +161,18 @@ def find_rule_hits(narrative: ReportNarrative, *, job_description: str = "") -> 
     return hits
 
 
+def rule_retry_lines(hits: list[RuleHit]) -> list[str]:
+    """One rewrite instruction line per rule hit.
+
+    Args:
+        hits: Rule hits from ``find_rule_hits``.
+
+    Returns:
+        Bullet lines naming the text, its field and the rule to follow.
+    """
+    return [f'- "{hit.match}" in {hit.field}: {_RETRY_HINTS[hit.rule]}.' for hit in hits]
+
+
 def rule_retry_suffix(hits: list[RuleHit]) -> str:
     """Prompt suffix asking for one rewrite that fixes every hit.
 
@@ -170,9 +182,7 @@ def rule_retry_suffix(hits: list[RuleHit]) -> str:
     Returns:
         Text appended to the base prompt for the single retry.
     """
-    lines = [
-        f'- "{hit.match}" in {hit.field}: {_RETRY_HINTS[hit.rule]}.' for hit in hits
-    ]
+    lines = rule_retry_lines(hits)
     return (
         "\n\nYour previous output broke these rules:\n"
         + "\n".join(lines)
